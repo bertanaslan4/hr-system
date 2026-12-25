@@ -1,0 +1,6 @@
+/* Uygulamaya özel küçük geçersiz kılmalar. Şablon CSS'i (theme.css) olduğu gibi bırakılır. */
+
+/* FullCalendar başlık satırı: şablonun genel th arka planı koyu temada beyaz kalıyordu. */
+.fc .fc-scrollgrid th {
+  background-color: transparent;
+}

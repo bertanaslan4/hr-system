@@ -1,0 +1,77 @@
+'use client';
+
+import { useState } from 'react';
+import { AppShell } from '../../components/app-shell';
+import { LeaveTable } from '../../components/leave-table';
+import { statusLabels, type LeaveStatus } from '../../lib/leave';
+import { useLeaveRequests } from '../../lib/use-leave-requests';
+import { useRequireSession, useSignOut } from '../../lib/use-session';
+
+type Filter = 'all' | LeaveStatus;
+
+const filters: { key: Filter; label: string }[] = [
+  { key: 'all', label: 'Tümü' },
+  { key: 'pending', label: statusLabels.pending },
+  { key: 'approved', label: statusLabels.approved },
+  { key: 'rejected', label: statusLabels.rejected },
+];
+
+export default function LeavePage() {
+  const session = useRequireSession();
+  const signOut = useSignOut();
+  const { requests, loadError, busyId, actionError, reload, decide, cancel } = useLeaveRequests(session);
+  const [filter, setFilter] = useState<Filter>('pending');
+
+  if (!session) return null;
+
+  const all = requests ?? [];
+  const visible = filter === 'all' ? all : all.filter((r) => r.status === filter);
+
+  return (
+    <AppShell role={session.user.role} active="leave" breadcrumb="İzin ve onay" onLogout={signOut}>
+      {actionError && (
+        <div className="alert alert-danger py-2" role="alert">
+          {actionError}
+        </div>
+      )}
+
+      <div className="card">
+        <div className="card-header d-flex flex-wrap align-items-center justify-content-between gap-3 border-0 pb-0">
+          <h6 className="mb-0">İzin talepleri</h6>
+          <div className="btn-group" role="group" aria-label="Duruma göre filtrele">
+            {filters.map((f) => {
+              const count = f.key === 'all' ? all.length : all.filter((r) => r.status === f.key).length;
+              return (
+                <button
+                  key={f.key}
+                  type="button"
+                  className={`btn btn-sm ${filter === f.key ? 'btn-primary' : 'btn-outline-primary'}`}
+                  aria-pressed={filter === f.key}
+                  onClick={() => setFilter(f.key)}
+                >
+                  {f.label} <span className="badge bg-body text-body ms-1">{requests === null ? '…' : count}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className="card-body pt-2 pb-0">
+          <p className="small text-body-secondary mb-0">Yalnızca doğrudan yöneticiler kendi ekibinin bekleyen taleplerini onaylayabilir.</p>
+        </div>
+        {loadError && (
+          <div className="card-body d-flex align-items-center justify-content-between gap-3">
+            <span className="text-danger">{loadError}</span>
+            <button type="button" className="btn btn-outline-primary btn-sm" onClick={reload}>
+              Tekrar dene
+            </button>
+          </div>
+        )}
+        {!loadError && requests === null && <div className="card-body text-body-secondary">Yükleniyor…</div>}
+        {!loadError && requests !== null && visible.length === 0 && (
+          <div className="card-body text-body-secondary">Bu filtrede talep yok.</div>
+        )}
+        {!loadError && visible.length > 0 && <LeaveTable requests={visible} busyId={busyId} onDecide={decide} onCancel={cancel} />}
+      </div>
+    </AppShell>
+  );
+}

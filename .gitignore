@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.next/
+.expo/
+.env
+.env.local
+*.log
+
+# Derleme çıktıları ve yerel araç dosyaları
+*.tsbuildinfo
+.DS_Store
+**/.DS_Store
+.claude/settings.local.json

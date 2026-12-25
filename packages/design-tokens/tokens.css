@@ -1,0 +1,28 @@
+/* Saha Teal - tasarım token'ları (web ve mobil için ortak kaynak) */
+:root {
+  /* Renkler */
+  --color-primary: #0F766E;        /* Teal 700 - ana eylem, aktif menü */
+  --color-primary-hover: #115E59;  /* Teal 800 */
+  --color-primary-soft: #CCFBF1;   /* Teal 100 - vurgulu zemin */
+  --color-accent: #F97316;         /* Turuncu 500 - koyu metinle kullan */
+  --color-accent-strong: #C2410C;  /* Turuncu 700 - beyaz metinli düğme */
+  --color-text: #0F172A;           /* Slate 900 */
+  --color-text-muted: #475569;     /* Slate 600 - ikincil metin */
+  --color-bg: #F8FAFC;             /* Slate 50 - sayfa zemini */
+  --color-surface: #FFFFFF;
+  --color-border: #E2E8F0;         /* Slate 200 */
+
+  /* Durumlar */
+  --color-success-bg: #DCFCE7;  --color-success-text: #166534;
+  --color-warning-bg: #FEF3C7;  --color-warning-text: #92400E;
+  --color-danger-bg: #FEE2E2;   --color-danger-text: #991B1B;
+
+  /* Yazı */
+  --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+
+  /* Boşluk, köşe, dokunma alanı */
+  --space-1: 4px;  --space-2: 8px;  --space-3: 12px;
+  --space-4: 16px; --space-5: 24px; --space-6: 32px; --space-7: 48px;
+  --radius-sm: 10px; --radius-md: 14px; --radius-lg: 18px; --radius-pill: 999px;
+  --touch-min: 48px;  /* mobilde minimum düğme yüksekliği */
+}

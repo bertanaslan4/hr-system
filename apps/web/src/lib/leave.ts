@@ -57,3 +57,22 @@ export function formatRange(startDate: string, endDate: string): string {
     new Date(`${iso}T00:00:00`).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' });
   return startDate === endDate ? fmt(startDate) : `${fmt(startDate)} – ${fmt(endDate)}`;
 }
+
+export type LeaveTypeOption = {
+  id: string;
+  name: string;
+  paid: boolean;
+  excludeNonWorkingDays: boolean;
+  remainingDays: number | null; // Bakiye takip edilmiyorsa null
+};
+
+export function listLeaveTypes(token: string): Promise<LeaveTypeOption[]> {
+  return apiRequest<LeaveTypeOption[]>('/leave-types', { token });
+}
+
+export function createLeaveRequest(
+  token: string,
+  body: { leaveTypeId: string; startDate: string; endDate: string; reason?: string },
+): Promise<unknown> {
+  return apiRequest('/leave-requests', { token, method: 'POST', body });
+}

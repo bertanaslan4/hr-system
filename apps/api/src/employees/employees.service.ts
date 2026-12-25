@@ -4,7 +4,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { hashPassword } from '../auth/password.js';
 import type { Actor } from '../common/actor.js';
 import { DatabaseService } from '../db/database.service.js';
-import { employees, users } from '../db/schema.js';
+import { employees, leaveRequests, users } from '../db/schema.js';
 import type { CreateEmployeeInput, UpdateEmployeeInput } from './employees.dto.js';
 
 const managers = alias(employees, 'managers');
@@ -186,6 +186,14 @@ export class EmployeesService {
       if (input.managerId !== undefined) values.managerId = input.managerId;
       if (input.hiredAt !== undefined) values.hiredAt = input.hiredAt;
       if (input.status !== undefined) values.status = input.status;
+
+      // Pasife alınan çalışanın bekleyen talepleri otomatik iptal edilir.
+      if (input.status === 'inactive') {
+        await tx
+          .update(leaveRequests)
+          .set({ status: 'cancelled', updatedAt: new Date() })
+          .where(and(eq(leaveRequests.employeeId, employeeId), eq(leaveRequests.status, 'pending')));
+      }
 
       const [updated] = await tx.update(employees).set(values).where(eq(employees.id, employeeId)).returning();
 

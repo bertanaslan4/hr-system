@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { and, asc, between, eq, lte, gte, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Actor } from '../common/actor.js';
+import { notifyEmployeeUsers } from '../notifications/notify.js';
 import { DatabaseService } from '../db/database.service.js';
 import { employees, leaveRequests, shiftAssignments, shiftTemplates } from '../db/schema.js';
 import type { z } from 'zod';
@@ -127,6 +128,12 @@ export class ShiftsService {
         set: { templateId: input.templateId, updatedAt: sql`now()` },
       })
       .returning();
+
+    await notifyEmployeeUsers(this.db, actor.companyId, input.employeeId, {
+      type: 'shift_assigned',
+      title: 'Vardiya ataması',
+      body: `${input.workDate} tarihine vardiya atandı`,
+    });
     return saved;
   }
 }

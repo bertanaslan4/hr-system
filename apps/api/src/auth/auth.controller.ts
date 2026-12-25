@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Post, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, HttpException, HttpStatus, Post, UnauthorizedException } from '@nestjs/common';
 import { z } from 'zod';
 import { CurrentActor, type Actor, parseOrBadRequest } from '../common/actor.js';
 import { DatabaseService } from '../db/database.service.js';
@@ -23,6 +23,12 @@ const changePasswordSchema = z
     path: ['newPassword'],
   });
 
+// Basit deneme sınırı: aynı e-postadan 15 dakikada 5 hatalı giriş sonrası kısa süre kilit.
+// Süreç içi bellekte tutulur (tek sunucu için); birden çok sunucuda paylaşılan depo gerekir.
+const MAX_FAILED_LOGINS = 5;
+const LOGIN_WINDOW_MS = 15 * 60_000;
+const failedLogins = new Map<string, { count: number; firstAt: number }>();
+
 // Kullanıcı yokken de aynı süre harcamak için (e-posta sızıntısını önlemek amacıyla) sahte karma.
 let dummyHash: Promise<string> | undefined;
 const getDummyHash = () => (dummyHash ??= hashPassword('dummy-password-for-timing'));
@@ -37,6 +43,11 @@ export class AuthController {
   @HttpCode(200)
   async login(@Body() body: unknown) {
     const { email, password } = parseOrBadRequest(loginSchema, body);
+    const key = email.toLowerCase();
+    const attempts = failedLogins.get(key);
+    if (attempts && Date.now() - attempts.firstAt < LOGIN_WINDOW_MS && attempts.count >= MAX_FAILED_LOGINS) {
+      throw new HttpException('Çok fazla hatalı deneme. Lütfen 15 dakika sonra tekrar deneyin.', HttpStatus.TOO_MANY_REQUESTS);
+    }
     const [user] = await this.database.db
       .select()
       .from(users)
@@ -45,8 +56,15 @@ export class AuthController {
 
     const ok = await verifyPassword(password, user?.passwordHash ?? (await getDummyHash()));
     if (!user || !user.isActive || !ok) {
+      const current = failedLogins.get(key);
+      if (!current || Date.now() - current.firstAt >= LOGIN_WINDOW_MS) {
+        failedLogins.set(key, { count: 1, firstAt: Date.now() });
+      } else {
+        current.count += 1;
+      }
       throw new UnauthorizedException('E-posta veya parola hatalı');
     }
+    failedLogins.delete(key);
 
     await this.database.db
       .update(users)

@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { AppShell } from '../../components/app-shell';
 import { LeaveTable } from '../../components/leave-table';
+import { LeaveRequestForm } from '../../components/leave-request-form';
+import { LeaveBalanceSummary } from '../../components/leave-balance-summary';
 import { statusLabels, type LeaveStatus } from '../../lib/leave';
 import { useLeaveRequests } from '../../lib/use-leave-requests';
 import { useRequireSession, useSignOut } from '../../lib/use-session';
@@ -21,6 +23,7 @@ export default function LeavePage() {
   const signOut = useSignOut();
   const { requests, loadError, busyId, actionError, reload, decide, cancel } = useLeaveRequests(session);
   const [filter, setFilter] = useState<Filter>('pending');
+  const [showForm, setShowForm] = useState(false);
 
   if (!session) return null;
 
@@ -29,6 +32,27 @@ export default function LeavePage() {
 
   return (
     <AppShell role={session.user.role} active="leave" breadcrumb="İzin ve onay" onLogout={signOut}>
+      {session.user.employeeId && session.user.role !== 'boss' && !showForm && (
+        <div className="d-flex justify-content-end mb-3">
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowForm(true)}>
+            <i className="fa-solid fa-plus me-1" aria-hidden="true" /> Yeni izin talebi
+          </button>
+        </div>
+      )}
+
+      {showForm && session.accessToken && (
+        <LeaveRequestForm
+          token={session.accessToken}
+          onCreated={() => {
+            setShowForm(false);
+            reload();
+          }}
+          onCancel={() => setShowForm(false)}
+        />
+      )}
+
+      {session.accessToken && session.user.employeeId && <LeaveBalanceSummary token={session.accessToken} />}
+
       {actionError && (
         <div className="alert alert-danger py-2" role="alert">
           {actionError}

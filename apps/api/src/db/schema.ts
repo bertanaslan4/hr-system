@@ -211,3 +211,23 @@ export const publicHolidays = pgTable(
   },
   (t) => [uniqueIndex('public_holidays_company_date_uq').on(t.companyId, t.holidayDate)],
 );
+
+// Uygulama içi bildirimler. Her kayıt tek bir kullanıcıya aittir; okundu bilgisi readAt ile tutulur.
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+    recipientUserId: uuid('recipient_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    type: text('type').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index('notifications_recipient_idx').on(t.recipientUserId, t.createdAt)],
+);

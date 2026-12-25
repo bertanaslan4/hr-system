@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import type { Role } from '../lib/session';
+import { NotificationBell } from './notification-bell';
 
 const roleLabels: Record<Role, string> = {
   hr: 'İK',
@@ -11,14 +12,16 @@ const roleLabels: Record<Role, string> = {
   boss: 'Patron (salt okunur)',
 };
 
-export type NavKey = 'overview' | 'employees' | 'leave' | 'shifts' | 'calendar';
+export type NavKey = 'overview' | 'employees' | 'leave' | 'shifts' | 'calendar' | 'balances' | 'holidays';
 
-const navItems: { key: NavKey; href: string; label: string; icon: string }[] = [
+const navItems: { key: NavKey; href: string; label: string; icon: string; hrOnly?: boolean }[] = [
   { key: 'overview', href: '/', label: 'Genel bakış', icon: 'fa-chart-pie' },
   { key: 'employees', href: '/employees', label: 'Çalışanlar', icon: 'fa-users' },
   { key: 'leave', href: '/leave', label: 'İzin ve onay', icon: 'fa-calendar-check' },
   { key: 'shifts', href: '/shifts', label: 'Vardiya', icon: 'fa-clock' },
   { key: 'calendar', href: '/calendar', label: 'Takvim', icon: 'fa-calendar-days' },
+  { key: 'balances', href: '/balances', label: 'İzin bakiyeleri', icon: 'fa-scale-balanced', hrOnly: true },
+  { key: 'holidays', href: '/holidays', label: 'Resmi tatiller', icon: 'fa-umbrella-beach', hrOnly: true },
 ];
 
 const THEME_KEY = 'saha-ik-theme';
@@ -34,6 +37,7 @@ type AppShellProps = {
 // NexLink şablonunun düzeni: üst çubuk, ikon sekmeleri + menü paneli, sayfa başlığı ve altbilgi.
 // Tema seçimi (açık/koyu) tarayıcıda saklanır; 1200px altında menü paneli açılır/kapanır.
 export function AppShell({ role, active, breadcrumb, onLogout, children }: AppShellProps) {
+  const visibleItems = navItems.filter((item) => !item.hrOnly || role === 'hr');
   const [menuOpen, setMenuOpen] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
 
@@ -88,9 +92,7 @@ export function AppShell({ role, active, breadcrumb, onLogout, children }: AppSh
             </div>
             <div className="vr my-3" />
             <div className="d-flex align-items-center gap-sm-2 gap-0 px-lg-4 px-sm-2 px-1">
-              <Link href="/leave" className="btn btn-icon btn-action-gray rounded-circle position-relative" aria-label="İzin talepleri">
-                <i className="fa-regular fa-bell" aria-hidden="true" />
-              </Link>
+              <NotificationBell />
               <Link href="/account/password" className="btn btn-sm btn-outline-primary">Parolamı değiştir</Link>
               <button type="button" className="btn btn-sm btn-primary" onClick={onLogout}>
                 <i className="fa-solid fa-right-from-bracket me-1" aria-hidden="true" /> Çıkış yap
@@ -106,7 +108,7 @@ export function AppShell({ role, active, breadcrumb, onLogout, children }: AppSh
         </div>
         <div className="app-navbar-tabs">
           <ul className="nav" role="tablist" aria-orientation="vertical">
-            {navItems.map((item) => {
+            {visibleItems.map((item) => {
               const isActive = item.key === active;
               return (
                 <li key={item.key} className="nav-item" title={item.label}>
@@ -130,7 +132,7 @@ export function AppShell({ role, active, breadcrumb, onLogout, children }: AppSh
                 <li className="menu-heading">
                   <span className="menu-label">Modüller</span>
                 </li>
-                {navItems.map((item) => (
+                {visibleItems.map((item) => (
                   <li key={item.key} className="menu-item">
                     <Link
                       className={`menu-link${item.key === active ? ' active' : ''}`}

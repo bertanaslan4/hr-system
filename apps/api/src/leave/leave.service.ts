@@ -11,6 +11,7 @@ import type { Actor, EmployeeActor } from '../common/actor.js';
 import { DatabaseService } from '../db/database.service.js';
 import { employees, leaveBalances, leaveRequests, leaveTypes, publicHolidays } from '../db/schema.js';
 import type { CreateLeaveRequestInput } from './leave.dto.js';
+import { notifyEmployeeUsers } from '../notifications/notify.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -45,6 +46,39 @@ export class LeaveService {
 
   private get db() {
     return this.database.db;
+  }
+
+  // İzin türleri ve (çalışan hesabıysa) bu yılki kalan bakiye. Bekleyen talepler kalandan düşülür.
+  async listLeaveTypes(actor: Actor) {
+    const types = await this.db
+      .select()
+      .from(leaveTypes)
+      .where(eq(leaveTypes.companyId, actor.companyId))
+      .orderBy(leaveTypes.name);
+    if (!actor.employeeId) {
+      return types.map((t) => ({ id: t.id, name: t.name, paid: t.paid, excludeNonWorkingDays: t.excludeNonWorkingDays, remainingDays: null as number | null }));
+    }
+    const year = Number(istanbulToday().slice(0, 4));
+    const balances = await this.db
+      .select()
+      .from(leaveBalances)
+      .where(and(eq(leaveBalances.employeeId, actor.employeeId), eq(leaveBalances.year, year)));
+    const pending = await this.db
+      .select({ leaveTypeId: leaveRequests.leaveTypeId, total: sum(leaveRequests.days) })
+      .from(leaveRequests)
+      .where(and(eq(leaveRequests.employeeId, actor.employeeId), eq(leaveRequests.status, 'pending')))
+      .groupBy(leaveRequests.leaveTypeId);
+    return types.map((t) => {
+      const balance = balances.find((b) => b.leaveTypeId === t.id);
+      const reserved = Number(pending.find((p) => p.leaveTypeId === t.id)?.total ?? 0);
+      return {
+        id: t.id,
+        name: t.name,
+        paid: t.paid,
+        excludeNonWorkingDays: t.excludeNonWorkingDays,
+        remainingDays: balance ? balance.totalDays - balance.usedDays - reserved : null,
+      };
+    });
   }
 
   async create(actor: EmployeeActor, input: CreateLeaveRequestInput) {
@@ -123,6 +157,20 @@ export class LeaveService {
         reason: input.reason,
       })
       .returning();
+
+    // Yeni talep: doğrudan yöneticiye bildirim.
+    const [requester] = await this.db
+      .select({ name: employees.fullName, managerId: employees.managerId })
+      .from(employees)
+      .where(eq(employees.id, actor.employeeId))
+      .limit(1);
+    if (requester?.managerId) {
+      await notifyEmployeeUsers(this.db, actor.companyId, requester.managerId, {
+        type: 'leave_requested',
+        title: 'Yeni izin talebi',
+        body: `${requester.name} · ${leaveType.name} · ${days} gün (${input.startDate} – ${input.endDate})`,
+      });
+    }
     return created;
   }
 
@@ -186,6 +234,20 @@ export class LeaveService {
         .set({ status: 'cancelled', updatedAt: new Date() })
         .where(eq(leaveRequests.id, requestId))
         .returning();
+
+      // İptal: talep sahibinin yöneticisine bildirim.
+      const [owner] = await tx
+        .select({ name: employees.fullName, managerId: employees.managerId })
+        .from(employees)
+        .where(eq(employees.id, request.employeeId))
+        .limit(1);
+      if (owner?.managerId) {
+        await notifyEmployeeUsers(tx, actor.companyId, owner.managerId, {
+          type: 'leave_cancelled',
+          title: 'İzin talebi iptal edildi',
+          body: `${owner.name} · ${request.startDate} – ${request.endDate}`,
+        });
+      }
       return updated;
     });
   }
@@ -314,6 +376,15 @@ export class LeaveService {
         })
         .where(and(eq(leaveRequests.id, requestId), ne(leaveRequests.status, 'cancelled')))
         .returning();
+
+      // Karar: talep sahibine bildirim.
+      if (updated) {
+        await notifyEmployeeUsers(tx, actor.companyId, request.employeeId, {
+          type: 'leave_decided',
+          title: decision === 'approved' ? 'İzin talebiniz onaylandı' : 'İzin talebiniz reddedildi',
+          body: `${request.startDate} – ${request.endDate} (${request.days} gün)`,
+        });
+      }
       return updated;
     });
   }

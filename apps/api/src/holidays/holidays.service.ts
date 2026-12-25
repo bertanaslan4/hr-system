@@ -3,6 +3,7 @@ import { asc, eq } from 'drizzle-orm';
 import type { Actor } from '../common/actor.js';
 import { DatabaseService } from '../db/database.service.js';
 import { publicHolidays } from '../db/schema.js';
+import { notifyCompanyUsers } from '../notifications/notify.js';
 
 function isUniqueViolation(err: unknown): boolean {
   const code = (e: unknown) => (typeof e === 'object' && e !== null && 'code' in e ? (e as { code: unknown }).code : undefined);
@@ -28,6 +29,11 @@ export class HolidaysService {
         .insert(publicHolidays)
         .values({ companyId: actor.companyId, holidayDate: input.date, name: input.name })
         .returning();
+      await notifyCompanyUsers(this.database.db, actor.companyId, {
+        type: 'holiday_added',
+        title: 'Yeni resmi tatil',
+        body: `${created.holidayDate} · ${created.name}`,
+      });
       return { id: created.id, date: created.holidayDate, name: created.name };
     } catch (err) {
       // Aynı tarihte ikinci tatil (benzersiz kısıt). Drizzle hatayı sarar; kod cause içinde de olabilir.

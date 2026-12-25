@@ -9,6 +9,7 @@ import { EmployeesModule } from './employees/employees.module.js';
 import { ShiftsModule } from './shifts/shifts.module.js';
 import { HolidaysModule } from './holidays/holidays.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -20,6 +21,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     EmployeesModule,
     ShiftsModule,
     HolidaysModule,
+    NotificationsModule,
     // Distributed tracing, auto-correlated logs, request/job metrics, error
     // telemetry, alarms, and more — out of the box. Sign up at https://observe.nestjs.com,
     // then run `npx @nestjs/observe link` to write your key pair into .env.

@@ -13,14 +13,34 @@ const roleLabels: Record<Role, string> = {
   platform_admin: 'Süper admin',
 };
 
-export type NavKey = 'overview' | 'employees' | 'leave' | 'shifts' | 'calendar' | 'balances' | 'holidays' | 'admin';
+export type NavKey =
+  | 'overview'
+  | 'employees'
+  | 'leave'
+  | 'shifts'
+  | 'calendar'
+  | 'assets'
+  | 'documents'
+  | 'balances'
+  | 'holidays'
+  | 'admin';
 
-const navItems: { key: NavKey; href: string; label: string; icon: string; hrOnly?: boolean; platformOnly?: boolean }[] = [
+const navItems: {
+  key: NavKey;
+  href: string;
+  label: string;
+  icon: string;
+  hrOnly?: boolean;
+  platformOnly?: boolean;
+  hideFromBoss?: boolean;
+}[] = [
   { key: 'overview', href: '/', label: 'Genel bakış', icon: 'fa-chart-pie' },
   { key: 'employees', href: '/employees', label: 'Çalışanlar', icon: 'fa-users' },
   { key: 'leave', href: '/leave', label: 'İzin ve onay', icon: 'fa-calendar-check' },
   { key: 'shifts', href: '/shifts', label: 'Vardiya', icon: 'fa-clock' },
   { key: 'calendar', href: '/calendar', label: 'Takvim', icon: 'fa-calendar-days' },
+  { key: 'assets', href: '/assets', label: 'Zimmet', icon: 'fa-laptop' },
+  { key: 'documents', href: '/documents', label: 'Belgeler', icon: 'fa-folder-open', hideFromBoss: true },
   { key: 'balances', href: '/balances', label: 'İzin bakiyeleri', icon: 'fa-scale-balanced', hrOnly: true },
   { key: 'holidays', href: '/holidays', label: 'Resmi tatiller', icon: 'fa-umbrella-beach', hrOnly: true },
   { key: 'admin', href: '/admin', label: 'Süper admin', icon: 'fa-shield-halved', platformOnly: true },
@@ -41,7 +61,9 @@ type AppShellProps = {
 export function AppShell({ role, active, breadcrumb, onLogout, children }: AppShellProps) {
   // Süper admin yalnızca kendi paneli menüsünü görür; diğer roller bu öğeleri görmez.
   const visibleItems = navItems.filter((item) =>
-    role === 'platform_admin' ? item.platformOnly : !item.platformOnly && (!item.hrOnly || role === 'hr'),
+    role === 'platform_admin'
+      ? item.platformOnly
+      : !item.platformOnly && (!item.hrOnly || role === 'hr') && !(item.hideFromBoss && role === 'boss'),
   );
   const [menuOpen, setMenuOpen] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');

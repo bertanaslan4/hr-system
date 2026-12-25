@@ -11,3 +11,6 @@ dist/
 .DS_Store
 **/.DS_Store
 .claude/settings.local.json
+
+# Yüklenen özlük dosyaları (kişisel veri): asla commit edilmez
+uploads/

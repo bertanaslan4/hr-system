@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../../components/app-shell';
@@ -142,7 +143,7 @@ export default function EmployeesPage() {
                   <th scope="col">Yönetici</th>
                   <th scope="col">İşe giriş</th>
                   <th scope="col">Durum</th>
-                  {session.user.role === 'hr' && <th scope="col" aria-label="İşlemler" />}
+                  {session.user.role !== 'boss' && <th scope="col" aria-label="İşlemler" />}
                 </tr>
               </thead>
               <tbody>
@@ -165,11 +166,18 @@ export default function EmployeesPage() {
                         {employeeStatusLabels[e.status]}
                       </span>
                     </td>
-                    {session.user.role === 'hr' && (
-                      <td className="text-end">
-                        <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => { setShowForm(false); setEditing(e); }}>
-                          Düzenle
-                        </button>
+                    {session.user.role !== 'boss' && (
+                      <td className="text-end text-nowrap">
+                        {(session.user.role === 'hr' || e.id === session.user.employeeId) && (
+                          <Link href={`/employees/${e.id}`} className="btn btn-outline-primary btn-sm me-1">
+                            Detay
+                          </Link>
+                        )}
+                        {session.user.role === 'hr' && (
+                          <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => { setShowForm(false); setEditing(e); }}>
+                            Düzenle
+                          </button>
+                        )}
                       </td>
                     )}
                   </tr>

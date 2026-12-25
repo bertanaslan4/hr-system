@@ -267,3 +267,171 @@ export const loginEvents = pgTable(
   },
   (t) => [index('login_events_created_idx').on(t.createdAt)],
 );
+
+export const educationLevelEnum = pgEnum('education_level', [
+  'primary',
+  'middle_school',
+  'high_school',
+  'associate',
+  'bachelor',
+  'master',
+  'doctorate',
+]);
+export const documentRequestStatusEnum = pgEnum('document_request_status', [
+  'pending',
+  'fulfilled',
+  'cancelled',
+]);
+export const pushPlatformEnum = pgEnum('push_platform', ['ios', 'android', 'web']);
+
+// Çalışanın kişisel ve eğitim bilgileri. Çalışan başına en fazla bir kayıt.
+export const employeeDetails = pgTable(
+  'employee_details',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+    employeeId: uuid('employee_id')
+      .notNull()
+      .references(() => employees.id, { onDelete: 'cascade' }),
+    birthDate: date('birth_date'),
+    educationLevel: educationLevelEnum('education_level'),
+    educationSchool: text('education_school'),
+    personalPhone: text('personal_phone'),
+    city: text('city'),
+    district: text('district'),
+    address: text('address'),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('employee_details_employee_uq').on(t.employeeId)],
+);
+
+// Acil durumda aranacak kişiler. Çalışan başına birden çok kayıt olabilir.
+export const emergencyContacts = pgTable(
+  'emergency_contacts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+    employeeId: uuid('employee_id')
+      .notNull()
+      .references(() => employees.id, { onDelete: 'cascade' }),
+    fullName: text('full_name').notNull(),
+    relation: text('relation').notNull(),
+    phone: text('phone').notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index('emergency_contacts_employee_idx').on(t.employeeId)],
+);
+
+// Şirket zimmet envanteri (laptop, telefon, araç anahtarı vb.).
+export const assets = pgTable(
+  'assets',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    category: text('category').notNull(),
+    serialNumber: text('serial_number'),
+    notes: text('notes'),
+    ...timestamps,
+  },
+  (t) => [index('assets_company_idx').on(t.companyId)],
+);
+
+// Zimmet hareketleri. returnedAt boşsa zimmet hâlâ açık; bir varlık aynı anda yalnızca bir çalışanda olabilir.
+export const assetAssignments = pgTable(
+  'asset_assignments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+    assetId: uuid('asset_id')
+      .notNull()
+      .references(() => assets.id, { onDelete: 'cascade' }),
+    employeeId: uuid('employee_id')
+      .notNull()
+      .references(() => employees.id, { onDelete: 'cascade' }),
+    assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(),
+    returnedAt: timestamp('returned_at', { withTimezone: true }),
+    assignNote: text('assign_note'),
+    returnNote: text('return_note'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('asset_assignments_open_uq').on(t.assetId).where(sql`${t.returnedAt} is null`),
+    index('asset_assignments_employee_idx').on(t.employeeId),
+  ],
+);
+
+// İK'nın çalışandan istediği belge talepleri.
+export const documentRequests = pgTable(
+  'document_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+    employeeId: uuid('employee_id')
+      .notNull()
+      .references(() => employees.id, { onDelete: 'cascade' }),
+    requestedByUserId: uuid('requested_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    title: text('title').notNull(),
+    description: text('description'),
+    status: documentRequestStatusEnum('status').notNull().default('pending'),
+    fulfilledAt: timestamp('fulfilled_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index('document_requests_employee_status_idx').on(t.employeeId, t.status)],
+);
+
+// Özlük dosyası. Dosya içeriği yerel depoda (UPLOAD_DIR) tutulur; kayıt yalnızca meta veriyi içerir.
+export const employeeDocuments = pgTable(
+  'employee_documents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+    employeeId: uuid('employee_id')
+      .notNull()
+      .references(() => employees.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    fileName: text('file_name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    storageKey: text('storage_key').notNull(),
+    uploadedByUserId: uuid('uploaded_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    requestId: uuid('request_id').references(() => documentRequests.id, { onDelete: 'set null' }),
+    ...timestamps,
+  },
+  (t) => [index('employee_documents_employee_idx').on(t.employeeId)],
+);
+
+// Push bildirim cihaz kayıtları (Firebase Cloud Messaging belirteçleri). Mobil ve web aynı tabloyu kullanır.
+export const pushTokens = pgTable(
+  'push_tokens',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    token: text('token').notNull(),
+    platform: pushPlatformEnum('platform').notNull(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('push_tokens_token_uq').on(t.token), index('push_tokens_user_idx').on(t.userId)],
+);

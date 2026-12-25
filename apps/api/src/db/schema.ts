@@ -28,7 +28,8 @@ export const leaveStatusEnum = pgEnum('leave_status', [
 // employee: çalışan (kendi talebini açar, yönetici ise ekibinin talebini onaylar)
 // hr: İK (şirket geneli yönetim)
 // boss: patron, salt okunur izleyici
-export const userRoleEnum = pgEnum('user_role', ['employee', 'hr', 'boss']);
+export const userRoleEnum = pgEnum('user_role', ['employee', 'hr', 'boss', 'platform_admin']);
+export const subscriptionStatusEnum = pgEnum('subscription_status', ['trial', 'active', 'suspended']);
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -36,9 +37,28 @@ const timestamps = {
 };
 
 // Kiracı (müşteri şirket). Diğer tüm tablolar company_id ile ayrılır.
+// Fiyat paketleri. Tutarlar kuruş cinsinden tutulur (1 TL = 100). maxEmployees boşsa sınırsız.
+export const plans = pgTable(
+  'plans',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    monthlyPriceKurus: integer('monthly_price_kurus').notNull().default(0),
+    yearlyPriceKurus: integer('yearly_price_kurus').notNull().default(0),
+    maxEmployees: integer('max_employees'),
+    isActive: boolean('is_active').notNull().default(true),
+    sortOrder: integer('sort_order').notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('plans_code_uq').on(t.code)],
+);
+
 export const companies = pgTable('companies', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: text('name').notNull(),
+  planId: uuid('plan_id').references(() => plans.id, { onDelete: 'set null' }),
+  subscriptionStatus: subscriptionStatusEnum('subscription_status').notNull().default('active'),
   ...timestamps,
 });
 
@@ -230,4 +250,20 @@ export const notifications = pgTable(
     ...timestamps,
   },
   (t) => [index('notifications_recipient_idx').on(t.recipientUserId, t.createdAt)],
+);
+
+// Başarılı girişlerin kaydı. Günlük ve aylık aktif kullanıcı sayıları buradan hesaplanır.
+export const loginEvents = pgTable(
+  'login_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('login_events_created_idx').on(t.createdAt)],
 );

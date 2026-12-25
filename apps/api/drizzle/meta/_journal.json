@@ -43,6 +43,13 @@
       "when": 1798222877765,
       "tag": "0005_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798223333530,
+      "tag": "0006_super_admin",
+      "breakpoints": true
     }
   ]
 }

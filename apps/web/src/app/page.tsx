@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { AppShell } from '../components/app-shell';
 import { KpiCard } from '../components/kpi-card';
 import { LeaveCharts } from '../components/leave-charts';
@@ -9,11 +11,17 @@ import { useLeaveRequests } from '../lib/use-leave-requests';
 import { useRequireSession, useSignOut } from '../lib/use-session';
 
 export default function OverviewPage() {
+  const router = useRouter();
   const session = useRequireSession();
   const signOut = useSignOut();
   const { requests, loadError, busyId, actionError, reload, decide, cancel } = useLeaveRequests(session);
 
-  if (!session) return null;
+  // Süper admin genel bakış yerine kendi paneline gider.
+  useEffect(() => {
+    if (session?.user.role === 'platform_admin') router.replace('/admin');
+  }, [session, router]);
+
+  if (!session || session.user.role === 'platform_admin') return null;
 
   const list = requests ?? [];
   const today = localTodayIso();

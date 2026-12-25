@@ -6,6 +6,7 @@ import type { Actor } from '../common/actor.js';
 import { DatabaseService } from '../db/database.service.js';
 import { employees, leaveRequests, users } from '../db/schema.js';
 import type { CreateEmployeeInput, UpdateEmployeeInput } from './employees.dto.js';
+import { assertPlanCapacity } from '../plans/plan-limits.js';
 
 const managers = alias(employees, 'managers');
 
@@ -60,6 +61,8 @@ export class EmployeesService {
         .limit(1);
       if (!manager) throw new NotFoundException('Yönetici bulunamadı');
     }
+
+    await assertPlanCapacity(db, actor.companyId);
 
     const [sameEmail] = await db
       .select({ id: employees.id })

@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Get, HttpCode, HttpException, Ht
 import { z } from 'zod';
 import { CurrentActor, type Actor, parseOrBadRequest } from '../common/actor.js';
 import { DatabaseService } from '../db/database.service.js';
-import { users } from '../db/schema.js';
+import { loginEvents, users } from '../db/schema.js';
 import { and, eq, sql } from 'drizzle-orm';
 import { AllowPasswordChange, Public } from './auth.guard.js';
 import { hashPassword, verifyPassword } from './password.js';
@@ -70,6 +70,7 @@ export class AuthController {
       .update(users)
       .set({ lastLoginAt: new Date(), updatedAt: new Date() })
       .where(eq(users.id, user.id));
+    await this.database.db.insert(loginEvents).values({ companyId: user.companyId, userId: user.id });
 
     return {
       accessToken: await signAccessToken(user.id),

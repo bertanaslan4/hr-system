@@ -1,7 +1,7 @@
 import { createParamDecorator, type ExecutionContext, BadRequestException, ForbiddenException } from '@nestjs/common';
 import type { z } from 'zod';
 
-export type Role = 'employee' | 'hr' | 'boss';
+export type Role = 'employee' | 'hr' | 'boss' | 'platform_admin';
 
 // İstek kimliği: AuthGuard her istekte veritabanından doldurur (token'a güvenilmez).
 export type Actor = {

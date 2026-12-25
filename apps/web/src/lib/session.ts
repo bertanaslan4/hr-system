@@ -1,6 +1,6 @@
 // Oturum bilgisi tarayıcıda saklanır. Not: localStorage, XSS'e karşı httpOnly çerezden daha zayıftır;
 // üretimde kimlik doğrulama için bir sunucu tarafı oturum (BFF) veya httpOnly çerez düşünülmeli.
-export type Role = 'employee' | 'hr' | 'boss';
+export type Role = 'employee' | 'hr' | 'boss' | 'platform_admin';
 
 export type SessionUser = {
   id: string;

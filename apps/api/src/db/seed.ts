@@ -6,7 +6,8 @@ import { eq } from 'drizzle-orm';
 import { hashPassword } from '../auth/password.js';
 import { DatabaseService } from './database.service.js';
 import { inArray } from 'drizzle-orm';
-import { companies, employees, leaveBalances, leaveTypes, publicHolidays, users } from './schema.js';
+import { companies, employees, leaveBalances, leaveTypes, plans, publicHolidays, users } from './schema.js';
+import { and, isNull } from 'drizzle-orm';
 
 const DEV_PASSWORD = '12345678';
 const companyName = 'Örnek Saha A.Ş.';
@@ -95,6 +96,33 @@ async function seed(): Promise<void> {
         { companyId: companyRow.id, email: 'mehmet.demir@ornek.test', role: 'employee', employeeId: worker.id, passwordHash },
         { companyId: companyRow.id, email: 'patron@ornek.test', role: 'boss', passwordHash },
       ])
+      .onConflictDoNothing();
+
+    // Fiyat paketleri (kuruş). Dev şirketi Profesyonel pakette başlar.
+    await db
+      .insert(plans)
+      .values([
+        { code: 'baslangic', name: 'Başlangıç', monthlyPriceKurus: 99000, yearlyPriceKurus: 990000, maxEmployees: 25, sortOrder: 1 },
+        { code: 'profesyonel', name: 'Profesyonel', monthlyPriceKurus: 249000, yearlyPriceKurus: 2490000, maxEmployees: 150, sortOrder: 2 },
+        { code: 'kurumsal', name: 'Kurumsal', monthlyPriceKurus: 590000, yearlyPriceKurus: 5900000, maxEmployees: null, sortOrder: 3 },
+      ])
+      .onConflictDoNothing();
+    const [proPlan] = await db.select().from(plans).where(eq(plans.code, 'profesyonel')).limit(1);
+    if (proPlan) {
+      await db
+        .update(companies)
+        .set({ planId: proPlan.id })
+        .where(and(eq(companies.id, companyRow.id), isNull(companies.planId)));
+    }
+
+    // Süper admin: şirketlere bağlı olmayan ayrı bir platform kaydında.
+    const platformCompany =
+      (await db.query.companies.findFirst({ where: (c, { eq }) => eq(c.name, 'Saha İK Platform') })) ??
+      (await db.insert(companies).values({ name: 'Saha İK Platform' }).returning())[0];
+    if (!platformCompany) throw new Error('platform company could not be created');
+    await db
+      .insert(users)
+      .values({ companyId: platformCompany.id, email: 'admin@platform.test', role: 'platform_admin', passwordHash })
       .onConflictDoNothing();
 
     // Mevcut geliştirme hesaplarının parolasını da eşitle (onConflictDoNothing eski karmayı bırakır).

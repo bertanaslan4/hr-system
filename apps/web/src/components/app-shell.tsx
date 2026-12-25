@@ -10,11 +10,12 @@ const roleLabels: Record<Role, string> = {
   hr: 'İK',
   employee: 'Çalışan',
   boss: 'Patron (salt okunur)',
+  platform_admin: 'Süper admin',
 };
 
-export type NavKey = 'overview' | 'employees' | 'leave' | 'shifts' | 'calendar' | 'balances' | 'holidays';
+export type NavKey = 'overview' | 'employees' | 'leave' | 'shifts' | 'calendar' | 'balances' | 'holidays' | 'admin';
 
-const navItems: { key: NavKey; href: string; label: string; icon: string; hrOnly?: boolean }[] = [
+const navItems: { key: NavKey; href: string; label: string; icon: string; hrOnly?: boolean; platformOnly?: boolean }[] = [
   { key: 'overview', href: '/', label: 'Genel bakış', icon: 'fa-chart-pie' },
   { key: 'employees', href: '/employees', label: 'Çalışanlar', icon: 'fa-users' },
   { key: 'leave', href: '/leave', label: 'İzin ve onay', icon: 'fa-calendar-check' },
@@ -22,6 +23,7 @@ const navItems: { key: NavKey; href: string; label: string; icon: string; hrOnly
   { key: 'calendar', href: '/calendar', label: 'Takvim', icon: 'fa-calendar-days' },
   { key: 'balances', href: '/balances', label: 'İzin bakiyeleri', icon: 'fa-scale-balanced', hrOnly: true },
   { key: 'holidays', href: '/holidays', label: 'Resmi tatiller', icon: 'fa-umbrella-beach', hrOnly: true },
+  { key: 'admin', href: '/admin', label: 'Süper admin', icon: 'fa-shield-halved', platformOnly: true },
 ];
 
 const THEME_KEY = 'saha-ik-theme';
@@ -37,7 +39,10 @@ type AppShellProps = {
 // NexLink şablonunun düzeni: üst çubuk, ikon sekmeleri + menü paneli, sayfa başlığı ve altbilgi.
 // Tema seçimi (açık/koyu) tarayıcıda saklanır; 1200px altında menü paneli açılır/kapanır.
 export function AppShell({ role, active, breadcrumb, onLogout, children }: AppShellProps) {
-  const visibleItems = navItems.filter((item) => !item.hrOnly || role === 'hr');
+  // Süper admin yalnızca kendi paneli menüsünü görür; diğer roller bu öğeleri görmez.
+  const visibleItems = navItems.filter((item) =>
+    role === 'platform_admin' ? item.platformOnly : !item.platformOnly && (!item.hrOnly || role === 'hr'),
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
 

@@ -10,7 +10,7 @@ import { Reflector } from '@nestjs/core';
 import { and, eq } from 'drizzle-orm';
 import type { Actor, Role } from '../common/actor.js';
 import { DatabaseService } from '../db/database.service.js';
-import { users } from '../db/schema.js';
+import { companies, users } from '../db/schema.js';
 import { verifyAccessToken } from './token.js';
 
 export const IS_PUBLIC = 'isPublic';
@@ -56,6 +56,18 @@ export class AuthGuard implements CanActivate {
       .where(and(eq(users.id, claims.userId), eq(users.isActive, true)))
       .limit(1);
     if (!user) throw new UnauthorizedException('Geçersiz veya süresi dolmuş oturum');
+
+    // Askıya alınmış şirketin kullanıcıları (süper admin hariç) hiçbir işlem yapamaz.
+    if (user.role !== 'platform_admin') {
+      const [company] = await this.database.db
+        .select({ status: companies.subscriptionStatus })
+        .from(companies)
+        .where(eq(companies.id, user.companyId))
+        .limit(1);
+      if (company?.status === 'suspended') {
+        throw new ForbiddenException('Şirket hesabınız askıya alınmış. Lütfen Saha İK ile iletişime geçin.');
+      }
+    }
 
     // Parola bu token'ın düzenlenmesinden sonra değiştiyse token geçersizdir.
     if (user.passwordChangedAt && claims.issuedAtMs < user.passwordChangedAt.getTime()) {

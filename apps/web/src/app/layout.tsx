@@ -3,7 +3,7 @@ import '../styles/theme.css';
 import '../styles/app-overrides.css';
 
 export const metadata: Metadata = {
-  title: 'Saha İK',
+  title: 'b-HR',
   description: 'Saha ve ofis ekipleri için İK yönetimi',
 };
 

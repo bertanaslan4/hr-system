@@ -15,6 +15,7 @@ export type Employee = {
   managerId: string | null;
   managerName: string | null;
   hasAccount: boolean;
+  hasPhoto: boolean;
 };
 
 export function listEmployees(token: string): Promise<Employee[]> {

@@ -4,3 +4,16 @@
 .fc .fc-scrollgrid th {
   background-color: transparent;
 }
+
+/* Modal içindeki formlar kart görünümünde değil, düz form olarak gösterilir (başlık modal başlığında). */
+.modal-body > .card {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.modal-body > .card > .card-header {
+  display: none !important;
+}
+.modal-body > .card > .card-body {
+  padding: 0;
+}

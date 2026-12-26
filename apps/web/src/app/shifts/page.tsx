@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AppShell } from '../../components/app-shell';
+import { Modal } from '../../components/modal';
 import { listEmployees, type Employee } from '../../lib/employees';
 import {
   createShiftTemplate,
@@ -216,6 +217,7 @@ type TemplatePanelProps = {
 };
 
 function TemplatePanel({ token, canManage, templates, onCreated, onError }: TemplatePanelProps) {
+  const [showAdd, setShowAdd] = useState(false);
   const [name, setName] = useState('');
   const [startTime, setStartTime] = useState('08:00');
   const [endTime, setEndTime] = useState('16:00');
@@ -234,6 +236,7 @@ function TemplatePanel({ token, canManage, templates, onCreated, onError }: Temp
     try {
       await createShiftTemplate(token, { name: name.trim(), startTime, endTime });
       setName('');
+      setShowAdd(false);
       onCreated();
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) setFormError('Bu adda bir şablon zaten var.');
@@ -245,8 +248,13 @@ function TemplatePanel({ token, canManage, templates, onCreated, onError }: Temp
 
   return (
     <div className="card">
-      <div className="card-header bg-transparent">
+      <div className="card-header bg-transparent d-flex justify-content-between align-items-center">
         <h6 className="mb-0">Vardiya şablonları</h6>
+        {canManage && (
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowAdd(true)}>
+            <i className="fa-solid fa-plus me-1" aria-hidden="true" /> Şablon ekle
+          </button>
+        )}
       </div>
       <div className="card-body">
         <div className="d-flex flex-wrap gap-2 mb-3">
@@ -259,6 +267,7 @@ function TemplatePanel({ token, canManage, templates, onCreated, onError }: Temp
         </div>
 
         {canManage && (
+          <Modal open={showAdd} title="Vardiya şablonu ekle" onClose={() => setShowAdd(false)} size="md">
           <form onSubmit={onSubmit} noValidate className="row g-2 align-items-end">
             <div className="col-md-4">
               <label htmlFor="tpl-name" className="form-label small fw-semibold">
@@ -291,6 +300,7 @@ function TemplatePanel({ token, canManage, templates, onCreated, onError }: Temp
               </div>
             )}
           </form>
+          </Modal>
         )}
       </div>
     </div>

@@ -42,6 +42,7 @@ export class EmployeesService {
         managerId: employees.managerId,
         managerName: managers.fullName,
         hasAccount: sql<boolean>`exists (select 1 from ${users} where ${users.employeeId} = ${employees.id})`,
+        hasPhoto: sql<boolean>`${employees.photoKey} is not null`,
       })
       .from(employees)
       .leftJoin(managers, eq(managers.id, employees.managerId))

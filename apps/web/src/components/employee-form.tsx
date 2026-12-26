@@ -2,6 +2,8 @@
 
 import { useState, type FormEvent } from 'react';
 import { ApiError } from '../lib/api';
+import { FileDropzone } from './file-dropzone';
+import { MAX_PHOTO_MB, PHOTO_TYPES, uploadEmployeePhoto } from '../lib/photos';
 import { createEmployee, workTypeLabels, type Employee, type WorkType } from '../lib/employees';
 
 const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -10,7 +12,7 @@ const dateRe = /^\d{4}-\d{2}-\d{2}$/;
 type EmployeeFormProps = {
   token: string;
   managers: Employee[];
-  onCreated: () => void;
+  onCreated: (warning?: string) => void;
   onCancel: () => void;
 };
 
@@ -26,6 +28,7 @@ export function EmployeeForm({ token, managers, onCreated, onCancel }: EmployeeF
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [photo, setPhoto] = useState<File | undefined>();
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -38,7 +41,7 @@ export function EmployeeForm({ token, managers, onCreated, onCancel }: EmployeeF
 
     setSaving(true);
     try {
-      await createEmployee(token, {
+      const created = await createEmployee(token, {
         fullName: fullName.trim(),
         email: email.trim(),
         title: title.trim() || undefined,
@@ -47,7 +50,15 @@ export function EmployeeForm({ token, managers, onCreated, onCancel }: EmployeeF
         hiredAt,
         account: withAccount ? { password } : undefined,
       });
-      onCreated();
+      let warning: string | undefined;
+      if (photo) {
+        try {
+          await uploadEmployeePhoto(token, created.id, photo);
+        } catch {
+          warning = 'Çalışan eklendi, ancak fotoğraf yüklenemedi. Çalışan detayından tekrar deneyebilirsiniz.';
+        }
+      }
+      onCreated(warning);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Çalışan kaydedilemedi.');
     } finally {
@@ -147,6 +158,11 @@ export function EmployeeForm({ token, managers, onCreated, onCancel }: EmployeeF
               </div>
             </div>
           )}
+
+          <div className="col-12">
+            <label className="form-label fw-semibold">Fotoğraf (isteğe bağlı)</label>
+            <FileDropzone accept={PHOTO_TYPES} maxMb={MAX_PHOTO_MB} onFile={setPhoto} message="Fotoğrafı buraya sürükleyin veya seçmek için tıklayın" />
+          </div>
 
           <div className="col-12 d-flex gap-2">
             <button type="submit" className="btn btn-primary" disabled={saving}>

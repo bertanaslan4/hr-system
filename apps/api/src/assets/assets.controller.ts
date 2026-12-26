@@ -1,4 +1,9 @@
-import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { createReadStream } from 'node:fs';
+import { memoryStorage } from 'multer';
+import type { UploadedFileLike } from '../documents/documents.service.js';
+import { MAX_PHOTO_BYTES } from '../employees/employee-photos.service.js';
 import { z } from 'zod';
 import { Roles } from '../auth/auth.guard.js';
 import { type Actor, CurrentActor, parseOrBadRequest } from '../common/actor.js';
@@ -26,6 +31,20 @@ export class AssetsController {
   @Roles('hr')
   create(@CurrentActor() actor: Actor, @Body() body: unknown) {
     return this.assets.create(actor, parseOrBadRequest(createAssetSchema, body));
+  }
+
+  @Post(':id/photo')
+  @Roles('hr')
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_PHOTO_BYTES, files: 1 } }))
+  uploadPhoto(@CurrentActor() actor: Actor, @Param('id') id: string, @UploadedFile() file: UploadedFileLike | undefined) {
+    return this.assets.uploadPhoto(actor, parseOrBadRequest(z.uuid(), id), file);
+  }
+
+  @Get(':id/photo')
+  @Roles('employee', 'hr', 'boss')
+  async getPhoto(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    const photo = await this.assets.getPhoto(actor, parseOrBadRequest(z.uuid(), id));
+    return new StreamableFile(createReadStream(photo.path), { type: photo.mimeType, disposition: 'inline' });
   }
 
   @Post(':id/assign')

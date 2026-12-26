@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '../../components/app-shell';
+import { Modal } from '../../components/modal';
 import { ApiError } from '../../lib/api';
 import { createHoliday, listHolidays, type Holiday } from '../../lib/holidays';
 import { clearSession } from '../../lib/session';
@@ -56,6 +57,7 @@ export default function HolidaysPage() {
     try {
       await createHoliday(token, { date, name: name.trim() });
       setNotice(`${name.trim()} eklendi.`);
+      setShowAdd(false);
       setDate('');
       setName('');
       load();
@@ -70,6 +72,7 @@ export default function HolidaysPage() {
     }
   }
 
+  const [showAdd, setShowAdd] = useState(false);
   const years = Array.from(new Set((holidays ?? []).map((h) => h.date.slice(0, 4)))).sort();
 
   return (
@@ -78,7 +81,14 @@ export default function HolidaysPage() {
         <div className="col-lg-8">
           <div className="card">
             <div className="card-header border-0 pb-0">
-              <h6>Resmi tatiller</h6>
+              <div className="d-flex justify-content-between align-items-center">
+                <h6 className="mb-0">Resmi tatiller</h6>
+                {session?.user.role === 'hr' && (
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowAdd(true)}>
+                    <i className="fa-solid fa-plus me-1" aria-hidden="true" /> Tatil ekle
+                  </button>
+                )}
+              </div>
             </div>
             <div className="card-body px-1 pt-2 pb-2">
               {holidays === null && !error && <p className="text-body-secondary px-3 mb-0">Yükleniyor…</p>}
@@ -114,12 +124,7 @@ export default function HolidaysPage() {
           </div>
         </div>
         {session?.user.role === 'hr' && (
-          <div className="col-lg-4">
-            <div className="card">
-              <div className="card-header border-0 pb-0">
-                <h6>Tatil ekle</h6>
-              </div>
-              <div className="card-body">
+          <Modal open={showAdd} title="Resmi tatil ekle" onClose={() => setShowAdd(false)} size="md">
                 <form onSubmit={onSubmit} noValidate className="d-grid gap-3">
                   <div>
                     <label htmlFor="hol-date" className="form-label">Tarih</label>
@@ -133,9 +138,7 @@ export default function HolidaysPage() {
                   {notice && <div className="alert alert-success py-2 mb-0" role="status">{notice}</div>}
                   <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Ekleniyor…' : 'Ekle'}</button>
                 </form>
-              </div>
-            </div>
-          </div>
+          </Modal>
         )}
       </div>
     </AppShell>

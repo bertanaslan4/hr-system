@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import type { Role } from '../lib/session';
+import { BrandLogo } from './brand-logo';
 import { NotificationBell } from './notification-bell';
 
 const roleLabels: Record<Role, string> = {
@@ -103,7 +104,9 @@ export function AppShell({ role, active, breadcrumb, onLogout, children }: AppSh
             <i className="fa-solid fa-bars" aria-hidden="true" />
           </button>
           <div className="app-header-start d-flex align-items-center gap-2">
-            <span className="fw-bold fs-5">Saha İK</span>
+            <Link href="/" aria-label="b-HR ana sayfa" className="d-inline-flex align-items-center">
+              <BrandLogo height={40} />
+            </Link>
             <span className="badge-standard d-none d-lg-inline-block">{roleLabels[role]}</span>
           </div>
           <div className="app-header-end">
@@ -184,7 +187,7 @@ export function AppShell({ role, active, breadcrumb, onLogout, children }: AppSh
               <ol className="breadcrumb mb-0">
                 <li className="breadcrumb-item">
                   <Link href="/">
-                    <i className="fa-solid fa-house me-1" aria-hidden="true" /> Saha İK
+                    <i className="fa-solid fa-house me-1" aria-hidden="true" /> b-HR
                   </Link>
                 </li>
                 <li className="breadcrumb-item active" aria-current="page">
@@ -199,7 +202,7 @@ export function AppShell({ role, active, breadcrumb, onLogout, children }: AppSh
 
       <footer className="footer-wrapper bg-body">
         <div className="container-fluid">
-          <p className="mb-0 small text-body-secondary text-center text-md-start">© Saha İK · Yerel geliştirme sürümü</p>
+          <p className="mb-0 small text-body-secondary text-center text-md-start">© b-HR · Yerel geliştirme sürümü</p>
         </div>
       </footer>
     </div>

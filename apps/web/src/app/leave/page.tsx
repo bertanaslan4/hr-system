@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { AppShell } from '../../components/app-shell';
+import { Modal } from '../../components/modal';
 import { LeaveTable } from '../../components/leave-table';
 import { LeaveRequestForm } from '../../components/leave-request-form';
 import { LeaveBalanceSummary } from '../../components/leave-balance-summary';
@@ -40,6 +41,7 @@ export default function LeavePage() {
         </div>
       )}
 
+      <Modal open={showForm} title="Yeni izin talebi" onClose={() => setShowForm(false)}>
       {showForm && session.accessToken && (
         <LeaveRequestForm
           token={session.accessToken}
@@ -50,6 +52,7 @@ export default function LeavePage() {
           onCancel={() => setShowForm(false)}
         />
       )}
+      </Modal>
 
       {session.accessToken && session.user.employeeId && <LeaveBalanceSummary token={session.accessToken} />}
 

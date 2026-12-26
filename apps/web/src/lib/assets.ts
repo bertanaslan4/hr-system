@@ -13,6 +13,7 @@ export type Asset = {
   category: string;
   serialNumber: string | null;
   notes: string | null;
+  hasPhoto: boolean;
   holder: AssetHolder | null;
 };
 
@@ -26,6 +27,7 @@ export type MyAssignment = {
   returnedAt: string | null;
   assignNote: string | null;
   returnNote: string | null;
+  hasPhoto: boolean;
 };
 
 export const assetCategories = ['Bilgisayar', 'Telefon', 'Tablet', 'Araç', 'Kart / anahtar', 'Diğer'];

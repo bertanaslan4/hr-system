@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useEffect } from 'react';
+import { BrandLogo } from './brand-logo';
 
 // NexLink kimlik doğrulama düzeni: solda tanıtım paneli, sağda form. Kayıtlı tema (açık/koyu) uygulanır.
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
@@ -17,7 +18,9 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
             <div className="auth-cover">
               <div className="clearfix">
                 <div className="auth-content">
-                  <h1 className="display-6 fw-bold">Saha İK</h1>
+                  <h1 className="mb-3">
+                    <BrandLogo height={96} />
+                  </h1>
                   <p>Vardiyalı ve ofis ekipleriniz için izin, onay ve vardiya yönetimi tek ekranda.</p>
                 </div>
               </div>

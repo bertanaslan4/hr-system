@@ -3,6 +3,10 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AppShell } from '../../components/app-shell';
+import { AuthImage } from '../../components/auth-image';
+import { FileDropzone } from '../../components/file-dropzone';
+import { Modal } from '../../components/modal';
+import { MAX_PHOTO_MB, PHOTO_TYPES, assetPhotoPath, uploadAssetPhoto } from '../../lib/photos';
 import {
   assetCategories,
   assignAsset,
@@ -33,6 +37,7 @@ export default function AssetsPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'danger'; text: string } | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [photoAsset, setPhotoAsset] = useState<Asset | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pickedEmployee, setPickedEmployee] = useState<Record<string, string>>({});
   const [refreshKey, setRefreshKey] = useState(0);
@@ -148,6 +153,7 @@ export default function AssetsPage() {
         </div>
       )}
 
+      <Modal open={isHr && showForm} title="Yeni varlık" onClose={() => setShowForm(false)}>
       {isHr && token && showForm && (
         <CreateAssetForm
           token={token}
@@ -160,6 +166,22 @@ export default function AssetsPage() {
           onError={(err) => handleError(err, 'Varlık eklenemedi.')}
         />
       )}
+      </Modal>
+
+      <Modal open={photoAsset !== null} title={`${photoAsset?.name ?? ''} · fotoğraf`} onClose={() => setPhotoAsset(null)} size="md">
+        {photoAsset && token && (
+          <AssetPhotoForm
+            token={token}
+            asset={photoAsset}
+            onDone={() => {
+              setPhotoAsset(null);
+              setMessage({ type: 'success', text: 'Fotoğraf kaydedildi.' });
+              setRefreshKey((k) => k + 1);
+            }}
+            onError={(err) => handleError(err, 'Fotoğraf yüklenemedi.')}
+          />
+        )}
+      </Modal>
 
       {(role === 'hr' || role === 'boss') && (
         <div className="card mb-3">
@@ -179,6 +201,7 @@ export default function AssetsPage() {
                 <table className="table table-sm align-middle">
                   <thead className="table-light">
                     <tr>
+                      <th scope="col">Fotoğraf</th>
                       <th scope="col">Varlık</th>
                       <th scope="col">Kategori</th>
                       <th scope="col">Seri no</th>
@@ -189,6 +212,26 @@ export default function AssetsPage() {
                   <tbody>
                     {assets.map((a) => (
                       <tr key={a.id}>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn p-0 border-0 bg-transparent"
+                            title={isHr ? (a.hasPhoto ? 'Fotoğrafı değiştir' : 'Fotoğraf ekle') : a.name}
+                            disabled={!isHr}
+                            onClick={() => setPhotoAsset(a)}
+                          >
+                            <span
+                              className="d-inline-flex align-items-center justify-content-center overflow-hidden rounded-3 bg-secondary-subtle text-secondary"
+                              style={{ width: 48, height: 48 }}
+                            >
+                              {token && a.hasPhoto ? (
+                                <AuthImage token={token} path={assetPhotoPath(a.id)} alt={a.name} className="w-100 h-100 object-fit-cover" version={refreshKey} fallback="" />
+                              ) : (
+                                <i className="fa-solid fa-camera" aria-hidden="true" />
+                              )}
+                            </span>
+                          </button>
+                        </td>
                         <td>
                           <div className="fw-semibold">{a.name}</div>
                           {a.notes && <div className="small text-body-secondary">{a.notes}</div>}
@@ -305,6 +348,7 @@ function CreateAssetForm({
   const [category, setCategory] = useState(assetCategories[0]);
   const [serialNumber, setSerialNumber] = useState('');
   const [notes, setNotes] = useState('');
+  const [photo, setPhoto] = useState<File | undefined>();
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -314,13 +358,20 @@ function CreateAssetForm({
     if (name.trim().length < 2) return setError('Varlık adı en az 2 karakter olmalı.');
     setSaving(true);
     try {
-      await createAsset(token, {
+      const created = await createAsset(token, {
         name: name.trim(),
         category,
         serialNumber: serialNumber.trim() || null,
         notes: notes.trim() || null,
       });
       onCreated();
+      if (photo) {
+        try {
+          await uploadAssetPhoto(token, created.id, photo);
+        } catch {
+          onError(new ApiError('Varlık eklendi, ancak fotoğraf yüklenemedi. Envanterden tekrar deneyebilirsiniz.', 0));
+        }
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return onError(err);
       setError(err instanceof ApiError ? err.message : 'Varlık eklenemedi.');
@@ -360,6 +411,10 @@ function CreateAssetForm({
             <input id="assetNotes" className="form-control" maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
         </div>
+        <div className="mt-3">
+          <label className="form-label">Fotoğraf (isteğe bağlı)</label>
+          <FileDropzone accept={PHOTO_TYPES} maxMb={MAX_PHOTO_MB} onFile={setPhoto} message="Fotoğrafı buraya sürükleyin veya seçmek için tıklayın" />
+        </div>
         {error && <div className="alert alert-danger mt-3 mb-0" role="alert">{error}</div>}
         <div className="d-flex justify-content-end gap-2 mt-3">
           <button type="button" className="btn btn-outline-secondary" onClick={onCancel}>Vazgeç</button>
@@ -367,5 +422,49 @@ function CreateAssetForm({
         </div>
       </div>
     </form>
+  );
+}
+
+// Mevcut varlığa fotoğraf yükleme (Dropzone).
+function AssetPhotoForm({
+  token,
+  asset,
+  onDone,
+  onError,
+}: {
+  token: string;
+  asset: Asset;
+  onDone: () => void;
+  onError: (err: unknown) => void;
+}) {
+  const [file, setFile] = useState<File | undefined>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSave() {
+    if (!file) return setError('Önce bir fotoğraf seçin.');
+    setError(null);
+    setSaving(true);
+    try {
+      await uploadAssetPhoto(token, asset.id, file);
+      onDone();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return onError(err);
+      setError(err instanceof ApiError ? err.message : 'Fotoğraf yüklenemedi.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div>
+      <FileDropzone accept={PHOTO_TYPES} maxMb={MAX_PHOTO_MB} onFile={setFile} message="Fotoğrafı buraya sürükleyin veya seçmek için tıklayın" />
+      {error && <div className="alert alert-danger mt-3 mb-0" role="alert">{error}</div>}
+      <div className="d-flex justify-content-end mt-3">
+        <button type="button" className="btn btn-primary" disabled={saving || !file} onClick={onSave}>
+          {saving ? 'Yükleniyor…' : 'Fotoğrafı kaydet'}
+        </button>
+      </div>
+    </div>
   );
 }

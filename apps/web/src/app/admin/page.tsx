@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '../../components/app-shell';
+import { Modal } from '../../components/modal';
 import { ApexChart } from '../../components/apex-chart';
 import { KpiCard } from '../../components/kpi-card';
 import { ApiError } from '../../lib/api';
@@ -69,6 +70,7 @@ export default function AdminPage() {
   const [plans, setPlans] = useState<AdminPlan[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showNewPlan, setShowNewPlan] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const handle = useCallback(
@@ -262,7 +264,12 @@ export default function AdminPage() {
         <>
           <div className="card mb-3">
             <div className="card-header border-0 pb-0">
-              <h6>Fiyat paketleri</h6>
+              <div className="d-flex justify-content-between align-items-center">
+                <h6 className="mb-0">Fiyat paketleri</h6>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowNewPlan(true)}>
+                  <i className="fa-solid fa-plus me-1" aria-hidden="true" /> Yeni paket
+                </button>
+              </div>
             </div>
             <div className="card-body px-1 pt-2 pb-2">
               {plans === null && !error && <p className="text-body-secondary px-3 mb-0">Yükleniyor…</p>}
@@ -295,15 +302,18 @@ export default function AdminPage() {
               </p>
             </div>
           </div>
+          <Modal open={showNewPlan} title="Yeni fiyat paketi" onClose={() => setShowNewPlan(false)} size="lg">
           <NewPlanForm
             token={token}
             busy={busy}
             onCreated={() => {
               setNotice('Paket eklendi.');
+              setShowNewPlan(false);
               loadAll();
             }}
             onError={(e) => handle(e, 'Paket eklenemedi.')}
           />
+          </Modal>
         </>
       )}
     </AppShell>

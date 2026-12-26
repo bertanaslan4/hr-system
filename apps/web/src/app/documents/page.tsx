@@ -3,7 +3,10 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AppShell } from '../../components/app-shell';
-import { ApiError } from '../../lib/api';
+import { FileDropzone } from '../../components/file-dropzone';
+import { Modal } from '../../components/modal';
+import { ApiError, saveBlob } from '../../lib/api';
+import { formatDateTime } from '../../lib/assets';
 import { listEmployees, type Employee } from '../../lib/employees';
 import {
   ALLOWED_UPLOAD_TYPES,
@@ -20,19 +23,11 @@ import {
   type DocumentItem,
   type DocumentRequest,
 } from '../../lib/documents';
-import { saveBlob } from '../../lib/api';
-import { formatDateTime } from '../../lib/assets';
 import { clearSession } from '../../lib/session';
 import { errorMessage, isUnauthorized, useRequireSession, useSignOut } from '../../lib/use-session';
 
 type Notice = { type: 'success' | 'danger'; text: string };
-
-function validateFile(file: File | undefined): string | null {
-  if (!file) return 'Dosya seçin.';
-  if (!ALLOWED_UPLOAD_TYPES.includes(file.type)) return 'Yalnızca PDF, JPG veya PNG yüklenebilir.';
-  if (file.size > MAX_UPLOAD_MB * 1024 * 1024) return `Dosya en fazla ${MAX_UPLOAD_MB} MB olabilir.`;
-  return null;
-}
+type ModalKind = 'request' | 'hrUpload' | 'selfUpload' | null;
 
 export default function DocumentsPage() {
   const router = useRouter();
@@ -49,6 +44,8 @@ export default function DocumentsPage() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [filterEmployee, setFilterEmployee] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
+  const [modal, setModal] = useState<ModalKind>(null);
+  const [uploadFor, setUploadFor] = useState<DocumentRequest | null>(null);
 
   const handleError = useCallback(
     (err: unknown, fallback: string) => {
@@ -67,11 +64,19 @@ export default function DocumentsPage() {
     let cancelled = false;
     setLoadError(null);
     const tasks: Promise<unknown>[] = [
-      listDocuments(token).then((list) => !cancelled && setDocuments(list)),
-      listDocumentRequests(token).then((list) => !cancelled && setRequests(list)),
+      listDocuments(token).then((list) => {
+        if (!cancelled) setDocuments(list);
+      }),
+      listDocumentRequests(token).then((list) => {
+        if (!cancelled) setRequests(list);
+      }),
     ];
     if (isHr) {
-      tasks.push(listEmployees(token).then((list) => !cancelled && setEmployees(list.filter((e) => e.status === 'active'))));
+      tasks.push(
+        listEmployees(token).then((list) => {
+          if (!cancelled) setEmployees(list.filter((e) => e.status === 'active'));
+        }),
+      );
     }
     Promise.all(tasks).catch((err: unknown) => {
       if (cancelled) return;
@@ -95,8 +100,7 @@ export default function DocumentsPage() {
   async function onDownload(doc: DocumentItem) {
     if (!token) return;
     try {
-      const blob = await downloadDocument(token, doc.id);
-      saveBlob(blob, doc.fileName);
+      saveBlob(await downloadDocument(token, doc.id), doc.fileName);
     } catch (err) {
       handleError(err, 'Dosya indirilemedi.');
     }
@@ -128,9 +132,33 @@ export default function DocumentsPage() {
   if (!session) return null;
 
   const pendingRequests = (requests ?? []).filter((r) => r.status === 'pending');
+  const done = (text: string) => {
+    setModal(null);
+    setUploadFor(null);
+    setNotice({ type: 'success', text });
+    setRefreshKey((k) => k + 1);
+  };
 
   return (
     <AppShell role={session.user.role} active="documents" breadcrumb="Belgeler" onLogout={signOut}>
+      <div className="d-flex flex-wrap gap-2 justify-content-end mb-3">
+        {isHr && (
+          <>
+            <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => setModal('request')}>
+              <i className="fa-solid fa-paper-plane me-1" aria-hidden="true" /> Belge talebi oluştur
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setModal('hrUpload')}>
+              <i className="fa-solid fa-cloud-arrow-up me-1" aria-hidden="true" /> Özlük dosyasına belge ekle
+            </button>
+          </>
+        )}
+        {role === 'employee' && (
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setModal('selfUpload')}>
+            <i className="fa-solid fa-cloud-arrow-up me-1" aria-hidden="true" /> Belge yükle
+          </button>
+        )}
+      </div>
+
       {notice && (
         <div className={`alert alert-${notice.type} d-flex justify-content-between align-items-center`} role="alert">
           <span>{notice.text}</span>
@@ -149,29 +177,27 @@ export default function DocumentsPage() {
         </div>
       )}
 
-      {isHr && token && (
-        <div className="row g-3 mb-3">
-          <div className="col-lg-6">
-            <RequestForm
-              token={token}
-              employees={employees}
-              onCreated={() => {
-                setNotice({ type: 'success', text: 'Belge talebi oluşturuldu. Çalışana bildirim gönderildi.' });
-                setRefreshKey((k) => k + 1);
-              }}
-              onError={(err) => handleError(err, 'Talep oluşturulamadı.')}
-            />
+      {role === 'employee' && (
+        <div className="card mb-3">
+          <div className="card-header border-0">
+            <h6 className="mb-0">İstenen belgeler</h6>
           </div>
-          <div className="col-lg-6">
-            <HrUploadForm
-              token={token}
-              employees={employees}
-              onUploaded={() => {
-                setNotice({ type: 'success', text: 'Belge özlük dosyasına eklendi.' });
-                setRefreshKey((k) => k + 1);
-              }}
-              onError={(err) => handleError(err, 'Belge yüklenemedi.')}
-            />
+          <div className="card-body">
+            {requests !== null && pendingRequests.length === 0 && <div className="text-body-secondary">Bekleyen belge talebiniz yok.</div>}
+            <div className="row g-3">
+              {pendingRequests.map((r) => (
+                <div className="col-md-6 col-xl-4" key={r.id}>
+                  <div className="border rounded-3 p-3 h-100 d-flex flex-column">
+                    <div className="fw-semibold">{r.title}</div>
+                    {r.description && <div className="small text-body-secondary mb-2">{r.description}</div>}
+                    <div className="small text-body-secondary mb-3">{formatDateTime(r.createdAt)} tarihinde istendi</div>
+                    <button type="button" className="btn btn-outline-primary btn-sm mt-auto" onClick={() => setUploadFor(r)}>
+                      <i className="fa-solid fa-upload me-1" aria-hidden="true" /> Bu belgeyi yükle
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -220,43 +246,6 @@ export default function DocumentsPage() {
               </div>
             </div>
           )}
-        </div>
-      )}
-
-      {role === 'employee' && token && (
-        <div className="row g-3 mb-3">
-          <div className="col-lg-6">
-            <div className="card h-100">
-              <div className="card-header border-0">
-                <h6 className="mb-0">İstenen belgeler</h6>
-              </div>
-              <div className="card-body">
-                {pendingRequests.length === 0 && <div className="text-body-secondary">Bekleyen belge talebiniz yok.</div>}
-                {pendingRequests.map((r) => (
-                  <PendingRequestRow
-                    key={r.id}
-                    token={token}
-                    request={r}
-                    onUploaded={() => {
-                      setNotice({ type: 'success', text: `"${r.title}" yüklendi. İK'ya bildirim gönderildi.` });
-                      setRefreshKey((k) => k + 1);
-                    }}
-                    onError={(err) => handleError(err, 'Belge yüklenemedi.')}
-                  />
-                ))}
-              </div>
-            </div>
-          </div>
-          <div className="col-lg-6">
-            <SelfUploadForm
-              token={token}
-              onUploaded={() => {
-                setNotice({ type: 'success', text: 'Belge yüklendi. İK\'ya bildirim gönderildi.' });
-                setRefreshKey((k) => k + 1);
-              }}
-              onError={(err) => handleError(err, 'Belge yüklenemedi.')}
-            />
-          </div>
         </div>
       )}
 
@@ -320,6 +309,53 @@ export default function DocumentsPage() {
           </div>
         )}
       </div>
+
+      <Modal open={modal === 'request'} title="Çalışandan belge iste" onClose={() => setModal(null)}>
+        {token && (
+          <RequestForm
+            token={token}
+            employees={employees}
+            onCreated={() => done('Belge talebi oluşturuldu. Çalışana bildirim gönderildi.')}
+            onError={(err) => handleError(err, 'Talep oluşturulamadı.')}
+          />
+        )}
+      </Modal>
+
+      <Modal open={modal === 'hrUpload'} title="Özlük dosyasına belge ekle" onClose={() => setModal(null)}>
+        {token && (
+          <HrUploadForm
+            token={token}
+            employees={employees}
+            onUploaded={() => done('Belge özlük dosyasına eklendi.')}
+            onError={(err) => handleError(err, 'Belge yüklenemedi.')}
+          />
+        )}
+      </Modal>
+
+      <Modal open={modal === 'selfUpload'} title="Belge yükle" onClose={() => setModal(null)}>
+        {token && (
+          <UploadForm
+            token={token}
+            titleLabel="Belge adı"
+            titlePlaceholder="Örn. Diploma"
+            onUploaded={() => done("Belge yüklendi. İK'ya bildirim gönderildi.")}
+            onError={(err) => handleError(err, 'Belge yüklenemedi.')}
+          />
+        )}
+      </Modal>
+
+      <Modal open={uploadFor !== null} title={`İstenen belge · ${uploadFor?.title ?? ''}`} onClose={() => setUploadFor(null)}>
+        {token && uploadFor && (
+          <UploadForm
+            token={token}
+            titleLabel="Belge adı"
+            fixedTitle={uploadFor.title}
+            requestId={uploadFor.id}
+            onUploaded={() => done("Belge yüklendi. İK'ya bildirim gönderildi.")}
+            onError={(err) => handleError(err, 'Belge yüklenemedi.')}
+          />
+        )}
+      </Modal>
     </AppShell>
   );
 }
@@ -349,8 +385,6 @@ function RequestForm({
     setSaving(true);
     try {
       await createDocumentRequest(token, { employeeId, title: title.trim(), description: description.trim() || null });
-      setTitle('');
-      setDescription('');
       onCreated();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return onError(err);
@@ -361,37 +395,33 @@ function RequestForm({
   }
 
   return (
-    <form onSubmit={onSubmit} className="card h-100">
-      <div className="card-header border-0">
-        <h6 className="mb-0">Çalışandan belge iste</h6>
+    <form onSubmit={onSubmit} noValidate>
+      <div className="mb-3">
+        <label className="form-label" htmlFor="reqEmployee">Çalışan</label>
+        <select id="reqEmployee" className="form-select" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
+          <option value="">Seçiniz</option>
+          {employees.map((e) => (
+            <option key={e.id} value={e.id}>{e.fullName}</option>
+          ))}
+        </select>
       </div>
-      <div className="card-body">
-        <div className="mb-3">
-          <label className="form-label" htmlFor="reqEmployee">Çalışan</label>
-          <select id="reqEmployee" className="form-select" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
-            <option value="">Seçiniz</option>
-            {employees.map((e) => (
-              <option key={e.id} value={e.id}>{e.fullName}</option>
-            ))}
-          </select>
-        </div>
-        <div className="mb-3">
-          <label className="form-label" htmlFor="reqTitle">Belge adı</label>
-          <input id="reqTitle" className="form-control" maxLength={120} placeholder="Örn. Adli sicil kaydı" value={title} onChange={(e) => setTitle(e.target.value)} />
-        </div>
-        <div className="mb-3">
-          <label className="form-label" htmlFor="reqDesc">Açıklama (isteğe bağlı)</label>
-          <input id="reqDesc" className="form-control" maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
-        </div>
-        {error && <div className="alert alert-danger" role="alert">{error}</div>}
-        <div className="d-flex justify-content-end">
-          <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Gönderiliyor…' : 'Talep oluştur'}</button>
-        </div>
+      <div className="mb-3">
+        <label className="form-label" htmlFor="reqTitle">Belge adı</label>
+        <input id="reqTitle" className="form-control" maxLength={120} placeholder="Örn. Adli sicil kaydı" value={title} onChange={(e) => setTitle(e.target.value)} />
+      </div>
+      <div className="mb-3">
+        <label className="form-label" htmlFor="reqDesc">Açıklama (isteğe bağlı)</label>
+        <input id="reqDesc" className="form-control" maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
+      </div>
+      {error && <div className="alert alert-danger" role="alert">{error}</div>}
+      <div className="d-flex justify-content-end">
+        <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Gönderiliyor…' : 'Talep oluştur'}</button>
       </div>
     </form>
   );
 }
 
+// HR için: çalışan seçilir, belge adı girilir, dosya Dropzone ile eklenir.
 function HrUploadForm({
   token,
   employees,
@@ -404,172 +434,98 @@ function HrUploadForm({
   onError: (err: unknown) => void;
 }) {
   const [employeeId, setEmployeeId] = useState('');
-  const [title, setTitle] = useState('');
-  const [file, setFile] = useState<File | undefined>();
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-    if (!employeeId) return setError('Çalışan seçin.');
-    if (title.trim().length < 2) return setError('Belge adı en az 2 karakter olmalı.');
-    const fileError = validateFile(file);
-    if (fileError) return setError(fileError);
-    setSaving(true);
-    try {
-      await uploadDocument(token, file!, { title: title.trim(), employeeId });
-      setTitle('');
-      setFile(undefined);
-      (event.target as HTMLFormElement).reset();
-      onUploaded();
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) return onError(err);
-      setError(err instanceof ApiError ? err.message : 'Belge yüklenemedi.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
   return (
-    <form onSubmit={onSubmit} className="card h-100">
-      <div className="card-header border-0">
-        <h6 className="mb-0">Özlük dosyasına belge ekle</h6>
+    <div>
+      <div className="mb-3">
+        <label className="form-label" htmlFor="upEmployee">Çalışan</label>
+        <select id="upEmployee" className="form-select" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
+          <option value="">Seçiniz</option>
+          {employees.map((e) => (
+            <option key={e.id} value={e.id}>{e.fullName}</option>
+          ))}
+        </select>
       </div>
-      <div className="card-body">
-        <div className="mb-3">
-          <label className="form-label" htmlFor="upEmployee">Çalışan</label>
-          <select id="upEmployee" className="form-select" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
-            <option value="">Seçiniz</option>
-            {employees.map((e) => (
-              <option key={e.id} value={e.id}>{e.fullName}</option>
-            ))}
-          </select>
-        </div>
-        <div className="mb-3">
-          <label className="form-label" htmlFor="upTitle">Belge adı</label>
-          <input id="upTitle" className="form-control" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} />
-        </div>
-        <div className="mb-3">
-          <label className="form-label" htmlFor="upFile">Dosya (PDF, JPG, PNG; en fazla {MAX_UPLOAD_MB} MB)</label>
-          <input id="upFile" type="file" className="form-control" accept={ALLOWED_UPLOAD_TYPES.join(',')} onChange={(e) => setFile(e.target.files?.[0])} />
-        </div>
-        {error && <div className="alert alert-danger" role="alert">{error}</div>}
-        <div className="d-flex justify-content-end">
-          <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Yükleniyor…' : 'Yükle'}</button>
-        </div>
-      </div>
-    </form>
-  );
-}
-
-function SelfUploadForm({
-  token,
-  onUploaded,
-  onError,
-}: {
-  token: string;
-  onUploaded: () => void;
-  onError: (err: unknown) => void;
-}) {
-  const [title, setTitle] = useState('');
-  const [file, setFile] = useState<File | undefined>();
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-    if (title.trim().length < 2) return setError('Belge adı en az 2 karakter olmalı.');
-    const fileError = validateFile(file);
-    if (fileError) return setError(fileError);
-    setSaving(true);
-    try {
-      await uploadDocument(token, file!, { title: title.trim() });
-      setTitle('');
-      setFile(undefined);
-      (event.target as HTMLFormElement).reset();
-      onUploaded();
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) return onError(err);
-      setError(err instanceof ApiError ? err.message : 'Belge yüklenemedi.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <form onSubmit={onSubmit} className="card h-100">
-      <div className="card-header border-0">
-        <h6 className="mb-0">Belge yükle</h6>
-      </div>
-      <div className="card-body">
-        <div className="mb-3">
-          <label className="form-label" htmlFor="selfTitle">Belge adı</label>
-          <input id="selfTitle" className="form-control" maxLength={120} placeholder="Örn. Diploma" value={title} onChange={(e) => setTitle(e.target.value)} />
-        </div>
-        <div className="mb-3">
-          <label className="form-label" htmlFor="selfFile">Dosya (PDF, JPG, PNG; en fazla {MAX_UPLOAD_MB} MB)</label>
-          <input id="selfFile" type="file" className="form-control" accept={ALLOWED_UPLOAD_TYPES.join(',')} onChange={(e) => setFile(e.target.files?.[0])} />
-        </div>
-        {error && <div className="alert alert-danger" role="alert">{error}</div>}
-        <div className="d-flex justify-content-end">
-          <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Yükleniyor…' : 'Yükle'}</button>
-        </div>
-      </div>
-    </form>
-  );
-}
-
-function PendingRequestRow({
-  token,
-  request,
-  onUploaded,
-  onError,
-}: {
-  token: string;
-  request: DocumentRequest;
-  onUploaded: () => void;
-  onError: (err: unknown) => void;
-}) {
-  const [file, setFile] = useState<File | undefined>();
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  async function onUpload() {
-    setError(null);
-    const fileError = validateFile(file);
-    if (fileError) return setError(fileError);
-    setSaving(true);
-    try {
-      await uploadDocument(token, file!, { title: request.title, requestId: request.id });
-      onUploaded();
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) return onError(err);
-      setError(err instanceof ApiError ? err.message : 'Belge yüklenemedi.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="border rounded p-3 mb-3">
-      <div className="fw-semibold">{request.title}</div>
-      {request.description && <div className="small text-body-secondary mb-2">{request.description}</div>}
-      <div className="d-flex flex-wrap gap-2 align-items-center">
-        <input
-          type="file"
-          className="form-control form-control-sm"
-          style={{ maxWidth: 320 }}
-          aria-label={`${request.title} dosyası`}
-          accept={ALLOWED_UPLOAD_TYPES.join(',')}
-          onChange={(e) => setFile(e.target.files?.[0])}
-        />
-        <button type="button" className="btn btn-primary btn-sm" disabled={saving || !file} onClick={onUpload}>
-          {saving ? 'Yükleniyor…' : 'Gönder'}
-        </button>
-      </div>
-      {error && <div className="text-danger small mt-2">{error}</div>}
+      <UploadForm
+        token={token}
+        titleLabel="Belge adı"
+        employeeId={employeeId}
+        requireEmployee
+        onUploaded={onUploaded}
+        onError={onError}
+      />
     </div>
+  );
+}
+
+// Ortak yükleme formu: belge adı + Dropzone + gönder. Çalışan/talep bilgisi dışarıdan verilir.
+function UploadForm({
+  token,
+  titleLabel,
+  titlePlaceholder,
+  fixedTitle,
+  employeeId,
+  requireEmployee,
+  requestId,
+  onUploaded,
+  onError,
+}: {
+  token: string;
+  titleLabel: string;
+  titlePlaceholder?: string;
+  fixedTitle?: string;
+  employeeId?: string;
+  requireEmployee?: boolean;
+  requestId?: string;
+  onUploaded: () => void;
+  onError: (err: unknown) => void;
+}) {
+  const [title, setTitle] = useState(fixedTitle ?? '');
+  const [file, setFile] = useState<File | undefined>();
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    if (requireEmployee && !employeeId) return setError('Çalışan seçin.');
+    const finalTitle = (fixedTitle ?? title).trim();
+    if (finalTitle.length < 2) return setError('Belge adı en az 2 karakter olmalı.');
+    if (!file) return setError('Bir dosya seçin.');
+    if (!ALLOWED_UPLOAD_TYPES.includes(file.type)) return setError('Yalnızca PDF, JPG veya PNG yüklenebilir.');
+    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) return setError(`Dosya en fazla ${MAX_UPLOAD_MB} MB olabilir.`);
+    setSaving(true);
+    try {
+      await uploadDocument(token, file, { title: finalTitle, employeeId: employeeId || undefined, requestId });
+      onUploaded();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return onError(err);
+      setError(err instanceof ApiError ? err.message : 'Belge yüklenemedi.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit} noValidate>
+      {fixedTitle === undefined && (
+        <div className="mb-3">
+          <label className="form-label" htmlFor="upTitle">{titleLabel}</label>
+          <input id="upTitle" className="form-control" maxLength={120} placeholder={titlePlaceholder} value={title} onChange={(e) => setTitle(e.target.value)} />
+        </div>
+      )}
+      <div className="mb-3">
+        <label className="form-label">Dosya (PDF, JPG, PNG; en fazla {MAX_UPLOAD_MB} MB)</label>
+        <FileDropzone
+          accept={ALLOWED_UPLOAD_TYPES}
+          maxMb={MAX_UPLOAD_MB}
+          onFile={setFile}
+          message="Dosyayı buraya sürükleyin veya seçmek için tıklayın"
+        />
+      </div>
+      {error && <div className="alert alert-danger" role="alert">{error}</div>}
+      <div className="d-flex justify-content-end">
+        <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Yükleniyor…' : 'Yükle'}</button>
+      </div>
+    </form>
   );
 }

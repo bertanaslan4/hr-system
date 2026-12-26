@@ -2,10 +2,15 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AppShell } from './app-shell';
-import { ApiError } from '../lib/api';
-import { clearSession } from '../lib/session';
+import { AuthImage } from './auth-image';
+import { EmployeeEditForm } from './employee-edit-form';
+import { FileDropzone } from './file-dropzone';
+import { Modal } from './modal';
+import { ApiError, saveBlob } from '../lib/api';
+import { formatDateTime, listAssets, listMyAssets, type Asset, type MyAssignment } from '../lib/assets';
+import { downloadDocument, formatFileSize, listDocuments, type DocumentItem } from '../lib/documents';
 import {
   educationLabels,
   getEmployeeDetails,
@@ -13,23 +18,73 @@ import {
   type EducationLevel,
   type EmployeeDetails,
 } from '../lib/employee-details';
-import { employeeStatusLabels, listEmployees, workTypeLabels, type Employee } from '../lib/employees';
+import { employeeStatusLabels, formatHireDate, listEmployees, workTypeLabels, type Employee } from '../lib/employees';
+import { MAX_PHOTO_MB, PHOTO_TYPES, employeePhotoPath, initials, uploadEmployeePhoto } from '../lib/photos';
+import { clearSession } from '../lib/session';
 import { errorMessage, isUnauthorized, useRequireSession, useSignOut } from '../lib/use-session';
 
 const dateRe = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_CONTACTS = 5;
 
 type ContactDraft = { fullName: string; relation: string; phone: string };
+type Tab = 'personal' | 'assets' | 'documents';
 
+// Şablondaki çalışan profili düzeni: solda profil kartı, sağda sekmeli içerik.
 export function EmployeeDetailView({ employeeId }: { employeeId: string }) {
   const router = useRouter();
   const session = useRequireSession();
   const signOut = useSignOut();
   const token = session?.accessToken;
-  const canEdit = session?.user.role === 'hr';
+  const role = session?.user.role;
+  const isHr = role === 'hr';
+  const isSelf = session?.user.employeeId === employeeId;
 
   const [employee, setEmployee] = useState<Employee | null>(null);
+  const [managers, setManagers] = useState<Employee[]>([]);
+  const [details, setDetails] = useState<EmployeeDetails | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
+  const [tab, setTab] = useState<Tab>('personal');
+  const [photoVersion, setPhotoVersion] = useState(0);
+  const [showEdit, setShowEdit] = useState(false);
+  const [showPhoto, setShowPhoto] = useState(false);
+  const [notice, setNotice] = useState<{ type: 'success' | 'danger' | 'warning'; text: string } | null>(null);
+
+  const handleError = useCallback(
+    (err: unknown) => {
+      if (isUnauthorized(err)) {
+        clearSession();
+        router.replace('/login');
+        return true;
+      }
+      return false;
+    },
+    [router],
+  );
+
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    setLoadError(null);
+    Promise.all([listEmployees(token), getEmployeeDetails(token, employeeId)])
+      .then(([list, d]) => {
+        if (cancelled) return;
+        setEmployee(list.find((e) => e.id === employeeId) ?? null);
+        setManagers(list);
+        setDetails(d);
+        setContacts(d.emergencyContacts.map((c) => ({ fullName: c.fullName, relation: c.relation, phone: c.phone })));
+        fillForm(d);
+      })
+      .catch((err: unknown) => {
+        if (cancelled || handleError(err)) return;
+        setLoadError(errorMessage(err, 'Çalışan bilgileri yüklenemedi.'));
+      });
+    return () => {
+      cancelled = true;
+    };
+    // fillForm kararlı bir yardımcıdır; yalnızca kimlik ve yeniden deneme anahtarı değişince yükle.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, employeeId, retryKey, handleError]);
 
   // Form alanları
   const [birthDate, setBirthDate] = useState('');
@@ -41,33 +96,7 @@ export function EmployeeDetailView({ employeeId }: { employeeId: string }) {
   const [address, setAddress] = useState('');
   const [contacts, setContacts] = useState<ContactDraft[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [retryKey, setRetryKey] = useState(0);
-
-  useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
-    setLoadError(null);
-    Promise.all([listEmployees(token), getEmployeeDetails(token, employeeId)])
-      .then(([list, details]) => {
-        if (cancelled) return;
-        setEmployee(list.find((e) => e.id === employeeId) ?? null);
-        fillForm(details);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        if (isUnauthorized(err)) {
-          clearSession();
-          router.replace('/login');
-          return;
-        }
-        setLoadError(errorMessage(err, 'Çalışan bilgileri yüklenemedi.'));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [token, employeeId, retryKey, router]);
 
   function fillForm(d: EmployeeDetails) {
     setBirthDate(d.birthDate ?? '');
@@ -77,7 +106,6 @@ export function EmployeeDetailView({ employeeId }: { employeeId: string }) {
     setCity(d.city ?? '');
     setDistrict(d.district ?? '');
     setAddress(d.address ?? '');
-    setContacts(d.emergencyContacts.map((c) => ({ fullName: c.fullName, relation: c.relation, phone: c.phone })));
   }
 
   function updateContact(index: number, patch: Partial<ContactDraft>) {
@@ -88,15 +116,12 @@ export function EmployeeDetailView({ employeeId }: { employeeId: string }) {
     event.preventDefault();
     if (!token) return;
     setFormError(null);
-    setSaved(false);
-
     if (birthDate && !dateRe.test(birthDate)) return setFormError('Doğum tarihi geçerli değil.');
     for (const c of contacts) {
       if (c.fullName.trim().length < 2) return setFormError('Acil durum kişisinin adı en az 2 karakter olmalı.');
       if (c.relation.trim().length < 2) return setFormError('Acil durum kişisi için yakınlık belirtin.');
       if (c.phone.trim().length < 7) return setFormError('Acil durum kişisi için geçerli bir telefon girin.');
     }
-
     setSaving(true);
     try {
       const updated = await saveEmployeeDetails(token, employeeId, {
@@ -107,20 +132,14 @@ export function EmployeeDetailView({ employeeId }: { employeeId: string }) {
         city: city.trim() || null,
         district: district.trim() || null,
         address: address.trim() || null,
-        emergencyContacts: contacts.map((c) => ({
-          fullName: c.fullName.trim(),
-          relation: c.relation.trim(),
-          phone: c.phone.trim(),
-        })),
+        emergencyContacts: contacts.map((c) => ({ fullName: c.fullName.trim(), relation: c.relation.trim(), phone: c.phone.trim() })),
       });
+      setDetails(updated);
       fillForm(updated);
-      setSaved(true);
+      setContacts(updated.emergencyContacts.map((c) => ({ fullName: c.fullName, relation: c.relation, phone: c.phone })));
+      setNotice({ type: 'success', text: 'Bilgiler kaydedildi.' });
     } catch (err) {
-      if (isUnauthorized(err)) {
-        clearSession();
-        router.replace('/login');
-        return;
-      }
+      if (handleError(err)) return;
       setFormError(err instanceof ApiError ? err.message : 'Bilgiler kaydedilemedi.');
     } finally {
       setSaving(false);
@@ -129,18 +148,32 @@ export function EmployeeDetailView({ employeeId }: { employeeId: string }) {
 
   if (!session) return null;
 
+  const canEditDetails = isHr;
+  const tabs: { key: Tab; label: string; icon: string; show: boolean }[] = [
+    { key: 'personal', label: 'Kişisel bilgiler', icon: 'fa-id-card', show: true },
+    { key: 'assets', label: 'Zimmetler', icon: 'fa-laptop', show: isHr || isSelf },
+    { key: 'documents', label: 'Belgeler', icon: 'fa-folder-open', show: isHr || isSelf },
+  ];
+
   return (
     <AppShell role={session.user.role} active="employees" breadcrumb="Çalışan detayı" onLogout={signOut}>
-      <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+      <div className="app-page-head d-flex flex-wrap gap-3 align-items-center justify-content-between mb-3">
         <Link href="/employees" className="btn btn-outline-primary btn-sm">
           <i className="fa-solid fa-arrow-left me-1" aria-hidden="true" /> Çalışanlar
         </Link>
-        {canEdit && (
-          <Link href="/documents" className="btn btn-outline-primary btn-sm">
-            <i className="fa-solid fa-folder-open me-1" aria-hidden="true" /> Belgeler ve talepler
-          </Link>
+        {isHr && employee && (
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowEdit(true)}>
+            <i className="fa-solid fa-pen me-1" aria-hidden="true" /> Düzenle
+          </button>
         )}
       </div>
+
+      {notice && (
+        <div className={`alert alert-${notice.type} d-flex justify-content-between align-items-center`} role="alert">
+          <span>{notice.text}</span>
+          <button type="button" className="btn-close" aria-label="Kapat" onClick={() => setNotice(null)} />
+        </div>
+      )}
 
       {loadError && (
         <div className="card mb-3">
@@ -153,122 +186,400 @@ export function EmployeeDetailView({ employeeId }: { employeeId: string }) {
         </div>
       )}
 
-      {!loadError && employee === null && !token && <div className="card"><div className="card-body">Yükleniyor…</div></div>}
+      {!loadError && !employee && <div className="text-body-secondary">Yükleniyor…</div>}
 
       {employee && (
-        <div className="card mb-3">
-          <div className="card-body d-flex flex-wrap align-items-center gap-4">
-            <div>
-              <div className="fs-5 fw-semibold">{employee.fullName}</div>
-              <div className="small text-body-secondary">{employee.email}</div>
+        <div className="row">
+          <div className="col-xl-4 col-lg-5 mb-4">
+            <div className="card">
+              <div className="card-header d-flex align-items-center justify-content-between border-0 pb-0 p-3">
+                <span
+                  className={`badge ${
+                    employee.status === 'active' ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary'
+                  }`}
+                >
+                  {employeeStatusLabels[employee.status]}
+                </span>
+              </div>
+              <div className="card-body p-2 pt-0">
+                <div className="text-center mb-3">
+                  <div className="position-relative d-inline-block mb-3">
+                    <div className="avatar avatar-xxl rounded-4 d-flex align-items-center justify-content-center overflow-hidden bg-primary-subtle text-primary fw-bold fs-2">
+                      {token && employee.hasPhoto ? (
+                        <AuthImage
+                          token={token}
+                          path={employeePhotoPath(employee.id)}
+                          alt={employee.fullName}
+                          className="w-100 h-100 object-fit-cover"
+                          version={photoVersion}
+                          fallback={initials(employee.fullName)}
+                        />
+                      ) : (
+                        initials(employee.fullName)
+                      )}
+                    </div>
+                    {isHr && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-icon btn-sm rounded-circle position-absolute bottom-0 end-0"
+                        aria-label="Fotoğrafı değiştir"
+                        title="Fotoğrafı değiştir"
+                        onClick={() => setShowPhoto(true)}
+                      >
+                        <i className="fa-solid fa-camera" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                  <h5 className="mb-0 fw-bold">{employee.fullName}</h5>
+                  <p className="text-primary mb-0">{employee.title ?? '—'}</p>
+                </div>
+                <div className="p-3 bg-light rounded">
+                  <div className="d-flex gap-3">
+                    <div className="w-50">
+                      <span className="text-1xs">Çalışma tipi</span>
+                      <h6 className="mb-0">{workTypeLabels[employee.workType]}</h6>
+                    </div>
+                    <div className="w-50">
+                      <span className="text-1xs">İşe giriş</span>
+                      <h6 className="mb-0">{formatHireDate(employee.hiredAt)}</h6>
+                    </div>
+                  </div>
+                  <hr className="border-dashed" />
+                  <div className="d-grid gap-2 small">
+                    <span>
+                      <i className="fa-solid fa-envelope me-2 text-primary" aria-hidden="true" />
+                      {employee.email}
+                    </span>
+                    <span>
+                      <i className="fa-solid fa-phone me-2 text-primary" aria-hidden="true" />
+                      {details?.personalPhone ?? 'Telefon girilmemiş'}
+                    </span>
+                    <span>
+                      <i className="fa-solid fa-user-tie me-2 text-primary" aria-hidden="true" />
+                      {employee.managerName ?? 'Yönetici yok'}
+                    </span>
+                    <span>
+                      <i className="fa-solid fa-location-dot me-2 text-primary" aria-hidden="true" />
+                      {details?.city ? `${details.district ? details.district + ' / ' : ''}${details.city}` : 'Adres girilmemiş'}
+                    </span>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div className="small">
-              <div><span className="text-body-secondary">Unvan:</span> {employee.title ?? '—'}</div>
-              <div><span className="text-body-secondary">Çalışma tipi:</span> {workTypeLabels[employee.workType]}</div>
-            </div>
-            <div className="small">
-              <div><span className="text-body-secondary">Yönetici:</span> {employee.managerName ?? '—'}</div>
-              <div><span className="text-body-secondary">Durum:</span> {employeeStatusLabels[employee.status]}</div>
+          </div>
+
+          <div className="col-xl-8 col-lg-7 mb-4">
+            <div className="card">
+              <div className="card-header border-0 pb-0 p-3">
+                <ul className="nav nav-pills gap-2" role="tablist">
+                  {tabs
+                    .filter((t) => t.show)
+                    .map((t) => (
+                      <li className="nav-item" key={t.key} role="presentation">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={tab === t.key}
+                          className={`nav-link${tab === t.key ? ' active' : ''}`}
+                          onClick={() => setTab(t.key)}
+                        >
+                          <i className={`fa-solid ${t.icon} me-1`} aria-hidden="true" /> {t.label}
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              </div>
+              <div className="card-body">
+                {tab === 'personal' && (
+                  <form onSubmit={onSubmit} noValidate>
+                    <div className="row g-3">
+                      <div className="col-md-4">
+                        <label className="form-label" htmlFor="birthDate">Doğum tarihi</label>
+                        <input id="birthDate" type="date" className="form-control" value={birthDate} disabled={!canEditDetails} onChange={(e) => setBirthDate(e.target.value)} />
+                      </div>
+                      <div className="col-md-4">
+                        <label className="form-label" htmlFor="educationLevel">Eğitim durumu</label>
+                        <select id="educationLevel" className="form-select" value={educationLevel} disabled={!canEditDetails} onChange={(e) => setEducationLevel(e.target.value as EducationLevel | '')}>
+                          <option value="">Seçiniz</option>
+                          {(Object.keys(educationLabels) as EducationLevel[]).map((key) => (
+                            <option key={key} value={key}>{educationLabels[key]}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="col-md-4">
+                        <label className="form-label" htmlFor="educationSchool">Okul / bölüm</label>
+                        <input id="educationSchool" className="form-control" maxLength={200} value={educationSchool} disabled={!canEditDetails} onChange={(e) => setEducationSchool(e.target.value)} />
+                      </div>
+                      <div className="col-md-4">
+                        <label className="form-label" htmlFor="personalPhone">Kişisel telefon</label>
+                        <input id="personalPhone" className="form-control" maxLength={30} value={personalPhone} disabled={!canEditDetails} onChange={(e) => setPersonalPhone(e.target.value)} />
+                      </div>
+                      <div className="col-md-4">
+                        <label className="form-label" htmlFor="city">İl</label>
+                        <input id="city" className="form-control" maxLength={100} value={city} disabled={!canEditDetails} onChange={(e) => setCity(e.target.value)} />
+                      </div>
+                      <div className="col-md-4">
+                        <label className="form-label" htmlFor="district">İlçe</label>
+                        <input id="district" className="form-control" maxLength={100} value={district} disabled={!canEditDetails} onChange={(e) => setDistrict(e.target.value)} />
+                      </div>
+                      <div className="col-12">
+                        <label className="form-label" htmlFor="address">İkamet adresi</label>
+                        <textarea id="address" className="form-control" rows={2} maxLength={500} value={address} disabled={!canEditDetails} onChange={(e) => setAddress(e.target.value)} />
+                      </div>
+                    </div>
+
+                    <hr className="my-4" />
+
+                    <div className="d-flex align-items-center justify-content-between mb-2">
+                      <h6 className="mb-0">Acil durumda aranacak kişiler</h6>
+                      {canEditDetails && contacts.length < MAX_CONTACTS && (
+                        <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => setContacts((list) => [...list, { fullName: '', relation: '', phone: '' }])}>
+                          <i className="fa-solid fa-plus me-1" aria-hidden="true" /> Kişi ekle
+                        </button>
+                      )}
+                    </div>
+                    {contacts.length === 0 && <div className="small text-body-secondary">Kayıtlı acil durum kişisi yok.</div>}
+                    {contacts.map((c, index) => (
+                      <div className="row g-2 align-items-end mb-2" key={index}>
+                        <div className="col-md-4">
+                          <label className="form-label small" htmlFor={`cName${index}`}>Ad soyad</label>
+                          <input id={`cName${index}`} className="form-control" maxLength={120} value={c.fullName} disabled={!canEditDetails} onChange={(e) => updateContact(index, { fullName: e.target.value })} />
+                        </div>
+                        <div className="col-md-3">
+                          <label className="form-label small" htmlFor={`cRel${index}`}>Yakınlık</label>
+                          <input id={`cRel${index}`} className="form-control" maxLength={60} placeholder="Eş, anne, kardeş…" value={c.relation} disabled={!canEditDetails} onChange={(e) => updateContact(index, { relation: e.target.value })} />
+                        </div>
+                        <div className="col-md-3">
+                          <label className="form-label small" htmlFor={`cPhone${index}`}>Telefon</label>
+                          <input id={`cPhone${index}`} className="form-control" maxLength={30} value={c.phone} disabled={!canEditDetails} onChange={(e) => updateContact(index, { phone: e.target.value })} />
+                        </div>
+                        {canEditDetails && (
+                          <div className="col-md-2 text-end">
+                            <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => setContacts((list) => list.filter((_, i) => i !== index))}>Kaldır</button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+
+                    {formError && <div className="alert alert-danger mt-3 mb-0" role="alert">{formError}</div>}
+                    {canEditDetails && (
+                      <div className="d-flex justify-content-end mt-3">
+                        <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Kaydediliyor…' : 'Kaydet'}</button>
+                      </div>
+                    )}
+                  </form>
+                )}
+
+                {tab === 'assets' && <AssetsTab token={token!} isHr={isHr} employeeId={employeeId} />}
+                {tab === 'documents' && <DocumentsTab token={token!} isHr={isHr} employeeId={employeeId} />}
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {!loadError && token && (
-        <form onSubmit={onSubmit} className="card">
-          <div className="card-header border-0 pb-0 d-flex align-items-center justify-content-between">
-            <h6>Kişisel ve eğitim bilgileri</h6>
-            {!canEdit && <span className="small text-body-secondary">Yalnızca İK düzenleyebilir</span>}
-          </div>
-          <div className="card-body">
-            <div className="row g-3">
-              <div className="col-md-4">
-                <label className="form-label" htmlFor="birthDate">Doğum tarihi</label>
-                <input id="birthDate" type="date" className="form-control" value={birthDate} disabled={!canEdit} onChange={(e) => setBirthDate(e.target.value)} />
-              </div>
-              <div className="col-md-4">
-                <label className="form-label" htmlFor="educationLevel">Eğitim durumu</label>
-                <select id="educationLevel" className="form-select" value={educationLevel} disabled={!canEdit} onChange={(e) => setEducationLevel(e.target.value as EducationLevel | '')}>
-                  <option value="">Seçiniz</option>
-                  {(Object.keys(educationLabels) as EducationLevel[]).map((key) => (
-                    <option key={key} value={key}>{educationLabels[key]}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="col-md-4">
-                <label className="form-label" htmlFor="educationSchool">Okul / bölüm</label>
-                <input id="educationSchool" className="form-control" maxLength={200} value={educationSchool} disabled={!canEdit} onChange={(e) => setEducationSchool(e.target.value)} />
-              </div>
-              <div className="col-md-4">
-                <label className="form-label" htmlFor="personalPhone">Kişisel telefon</label>
-                <input id="personalPhone" className="form-control" maxLength={30} value={personalPhone} disabled={!canEdit} onChange={(e) => setPersonalPhone(e.target.value)} />
-              </div>
-              <div className="col-md-4">
-                <label className="form-label" htmlFor="city">İl</label>
-                <input id="city" className="form-control" maxLength={100} value={city} disabled={!canEdit} onChange={(e) => setCity(e.target.value)} />
-              </div>
-              <div className="col-md-4">
-                <label className="form-label" htmlFor="district">İlçe</label>
-                <input id="district" className="form-control" maxLength={100} value={district} disabled={!canEdit} onChange={(e) => setDistrict(e.target.value)} />
-              </div>
-              <div className="col-12">
-                <label className="form-label" htmlFor="address">İkamet adresi</label>
-                <textarea id="address" className="form-control" rows={2} maxLength={500} value={address} disabled={!canEdit} onChange={(e) => setAddress(e.target.value)} />
-              </div>
-            </div>
+      <Modal open={showEdit} title="Çalışanı düzenle" onClose={() => setShowEdit(false)}>
+        {token && employee && (
+          <EmployeeEditForm
+            token={token}
+            employee={employee}
+            managers={managers}
+            onSaved={() => {
+              setShowEdit(false);
+              setNotice({ type: 'success', text: 'Çalışan bilgileri güncellendi.' });
+              setRetryKey((k) => k + 1);
+            }}
+            onCancel={() => setShowEdit(false)}
+          />
+        )}
+      </Modal>
 
-            <hr className="my-4" />
-
-            <div className="d-flex align-items-center justify-content-between mb-2">
-              <h6 className="mb-0">Acil durumda aranacak kişiler</h6>
-              {canEdit && contacts.length < MAX_CONTACTS && (
-                <button
-                  type="button"
-                  className="btn btn-outline-primary btn-sm"
-                  onClick={() => setContacts((list) => [...list, { fullName: '', relation: '', phone: '' }])}
-                >
-                  <i className="fa-solid fa-plus me-1" aria-hidden="true" /> Kişi ekle
-                </button>
-              )}
-            </div>
-            {contacts.length === 0 && <div className="small text-body-secondary">Kayıtlı acil durum kişisi yok.</div>}
-            {contacts.map((c, index) => (
-              <div className="row g-2 align-items-end mb-2" key={index}>
-                <div className="col-md-4">
-                  <label className="form-label small" htmlFor={`cName${index}`}>Ad soyad</label>
-                  <input id={`cName${index}`} className="form-control" maxLength={120} value={c.fullName} disabled={!canEdit} onChange={(e) => updateContact(index, { fullName: e.target.value })} />
-                </div>
-                <div className="col-md-3">
-                  <label className="form-label small" htmlFor={`cRel${index}`}>Yakınlık</label>
-                  <input id={`cRel${index}`} className="form-control" maxLength={60} placeholder="Eş, anne, kardeş…" value={c.relation} disabled={!canEdit} onChange={(e) => updateContact(index, { relation: e.target.value })} />
-                </div>
-                <div className="col-md-3">
-                  <label className="form-label small" htmlFor={`cPhone${index}`}>Telefon</label>
-                  <input id={`cPhone${index}`} className="form-control" maxLength={30} value={c.phone} disabled={!canEdit} onChange={(e) => updateContact(index, { phone: e.target.value })} />
-                </div>
-                {canEdit && (
-                  <div className="col-md-2 text-end">
-                    <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => setContacts((list) => list.filter((_, i) => i !== index))}>
-                      Kaldır
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
-
-            {formError && <div className="alert alert-danger mt-3 mb-0" role="alert">{formError}</div>}
-            {saved && <div className="alert alert-success mt-3 mb-0" role="status">Bilgiler kaydedildi.</div>}
-
-            {canEdit && (
-              <div className="d-flex justify-content-end mt-3">
-                <button type="submit" className="btn btn-primary" disabled={saving}>
-                  {saving ? 'Kaydediliyor…' : 'Kaydet'}
-                </button>
-              </div>
-            )}
-          </div>
-        </form>
-      )}
+      <Modal open={showPhoto} title="Profil fotoğrafı" onClose={() => setShowPhoto(false)} size="md">
+        {token && (
+          <PhotoForm
+            token={token}
+            employeeId={employeeId}
+            onDone={() => {
+              setShowPhoto(false);
+              setPhotoVersion((v) => v + 1);
+              setRetryKey((k) => k + 1);
+              setNotice({ type: 'success', text: 'Fotoğraf güncellendi.' });
+            }}
+            onError={(err) => {
+              if (!handleError(err)) setNotice({ type: 'danger', text: errorMessage(err, 'Fotoğraf yüklenemedi.') });
+            }}
+          />
+        )}
+      </Modal>
     </AppShell>
   );
 }
+
+function PhotoForm({
+  token,
+  employeeId,
+  onDone,
+  onError,
+}: {
+  token: string;
+  employeeId: string;
+  onDone: () => void;
+  onError: (err: unknown) => void;
+}) {
+  const [file, setFile] = useState<File | undefined>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSave() {
+    if (!file) return setError('Önce bir fotoğraf seçin.');
+    setError(null);
+    setSaving(true);
+    try {
+      await uploadEmployeePhoto(token, employeeId, file);
+      onDone();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return onError(err);
+      setError(err instanceof ApiError ? err.message : 'Fotoğraf yüklenemedi.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div>
+      <FileDropzone accept={PHOTO_TYPES} maxMb={MAX_PHOTO_MB} onFile={setFile} message="Fotoğrafı buraya sürükleyin veya seçmek için tıklayın" />
+      {error && <div className="alert alert-danger mt-3 mb-0" role="alert">{error}</div>}
+      <div className="d-flex justify-content-end mt-3">
+        <button type="button" className="btn btn-primary" disabled={saving || !file} onClick={onSave}>
+          {saving ? 'Yükleniyor…' : 'Fotoğrafı kaydet'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Zimmetler sekmesi: İK, çalışana ait açık zimmetleri görür; çalışan kendi zimmetlerini görür.
+function AssetsTab({ token, isHr, employeeId }: { token: string; isHr: boolean; employeeId: string }) {
+  const [rows, setRows] = useState<Asset[] | MyAssignment[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const request = isHr
+      ? listAssets(token).then((list) => list.filter((a) => a.holder?.employeeId === employeeId))
+      : listMyAssets(token);
+    request
+      .then((list) => {
+        if (!cancelled) setRows(list);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(errorMessage(err, 'Zimmetler yüklenemedi.'));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, isHr, employeeId]);
+
+  if (error) return <div className="text-danger">{error}</div>;
+  if (rows === null) return <div className="text-body-secondary">Yükleniyor…</div>;
+  if (rows.length === 0) return <div className="text-body-secondary">Zimmetli varlık yok.</div>;
+
+  return (
+    <div className="table-responsive">
+      <table className="table table-sm align-middle">
+        <thead className="table-light">
+          <tr>
+            <th scope="col">Varlık</th>
+            <th scope="col">Kategori</th>
+            <th scope="col">Seri no</th>
+            <th scope="col">Zimmet tarihi</th>
+          </tr>
+        </thead>
+        <tbody>
+          {isHr
+            ? (rows as Asset[]).map((a) => (
+                <tr key={a.id}>
+                  <td className="fw-semibold">{a.name}</td>
+                  <td>{a.category}</td>
+                  <td>{a.serialNumber ?? '—'}</td>
+                  <td>{a.holder ? formatDateTime(a.holder.assignedAt) : '—'}</td>
+                </tr>
+              ))
+            : (rows as MyAssignment[]).map((m) => (
+                <tr key={m.assignmentId}>
+                  <td className="fw-semibold">{m.assetName}</td>
+                  <td>{m.category}</td>
+                  <td>{m.serialNumber ?? '—'}</td>
+                  <td>
+                    {formatDateTime(m.assignedAt)}
+                    {m.returnedAt && <span className="badge bg-secondary-subtle text-secondary-emphasis ms-2">İade edildi</span>}
+                  </td>
+                </tr>
+              ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// Belgeler sekmesi: İK ilgili çalışanın dosyalarını görür; çalışan kendi dosyalarını.
+function DocumentsTab({ token, isHr, employeeId }: { token: string; isHr: boolean; employeeId: string }) {
+  const [docs, setDocs] = useState<DocumentItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    listDocuments(token, isHr ? employeeId : undefined)
+      .then((list) => {
+        if (!cancelled) setDocs(list);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(errorMessage(err, 'Belgeler yüklenemedi.'));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, isHr, employeeId]);
+
+  async function onDownload(doc: DocumentItem) {
+    try {
+      saveBlob(await downloadDocument(token, doc.id), doc.fileName);
+    } catch (err) {
+      setError(errorMessage(err, 'Dosya indirilemedi.'));
+    }
+  }
+
+  if (error) return <div className="text-danger">{error}</div>;
+  if (docs === null) return <div className="text-body-secondary">Yükleniyor…</div>;
+  if (docs.length === 0) return <div className="text-body-secondary">Kayıtlı belge yok.</div>;
+
+  return (
+    <div className="table-responsive">
+      <table className="table table-sm align-middle">
+        <thead className="table-light">
+          <tr>
+            <th scope="col">Belge</th>
+            <th scope="col">Dosya</th>
+            <th scope="col">Boyut</th>
+            <th scope="col">Yüklenme</th>
+            <th scope="col" aria-label="İşlemler" />
+          </tr>
+        </thead>
+        <tbody>
+          {docs.map((d) => (
+            <tr key={d.id}>
+              <td className="fw-semibold">{d.title}</td>
+              <td className="small">{d.fileName}</td>
+              <td>{formatFileSize(d.sizeBytes)}</td>
+              <td>{formatDateTime(d.createdAt)}</td>
+              <td className="text-end">
+                <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => onDownload(d)}>İndir</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+

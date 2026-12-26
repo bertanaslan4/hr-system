@@ -35,7 +35,7 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthLayout title="Saha İK'ye giriş" subtitle="Şirket hesabınızın e-posta ve parolasıyla devam edin.">
+    <AuthLayout title="b-HR'a giriş" subtitle="Şirket hesabınızın e-posta ve parolasıyla devam edin.">
       <form onSubmit={onSubmit} noValidate>
         <div className="mb-4">
           <label htmlFor="email" className="form-label">E-posta</label>

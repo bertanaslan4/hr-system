@@ -1,5 +1,14 @@
-import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { filePathFor, matchesSignature, removeFile, saveFile } from '../documents/storage.js';
+import type { UploadedFileLike } from '../documents/documents.service.js';
 import type { Actor } from '../common/actor.js';
 import { DatabaseService } from '../db/database.service.js';
 import { assetAssignments, assets, employees } from '../db/schema.js';
@@ -25,6 +34,7 @@ export class AssetsService {
         category: assets.category,
         serialNumber: assets.serialNumber,
         notes: assets.notes,
+        hasPhoto: sql<boolean>`${assets.photoKey} is not null`,
         assignmentId: assetAssignments.id,
         holderId: assetAssignments.employeeId,
         holderName: employees.fullName,
@@ -45,6 +55,7 @@ export class AssetsService {
       category: r.category,
       serialNumber: r.serialNumber,
       notes: r.notes,
+      hasPhoto: r.hasPhoto,
       holder: r.assignmentId
         ? { assignmentId: r.assignmentId, employeeId: r.holderId!, fullName: r.holderName!, assignedAt: r.assignedAt }
         : null,
@@ -65,11 +76,58 @@ export class AssetsService {
         returnedAt: assetAssignments.returnedAt,
         assignNote: assetAssignments.assignNote,
         returnNote: assetAssignments.returnNote,
+        hasPhoto: sql<boolean>`${assets.photoKey} is not null`,
       })
       .from(assetAssignments)
       .innerJoin(assets, eq(assets.id, assetAssignments.assetId))
       .where(and(eq(assetAssignments.companyId, actor.companyId), eq(assetAssignments.employeeId, actor.employeeId)))
       .orderBy(desc(assetAssignments.assignedAt));
+  }
+
+  // Yalnızca İK. Varlık fotoğrafı JPG veya PNG olmalı; eski fotoğraf diskten silinir.
+  async uploadPhoto(actor: Actor, assetId: string, file: UploadedFileLike | undefined) {
+    if (!file) throw new BadRequestException('Fotoğraf seçin');
+    if (file.mimetype !== 'image/jpeg' && file.mimetype !== 'image/png') {
+      throw new UnprocessableEntityException('Fotoğraf JPG veya PNG olmalı');
+    }
+    if (!matchesSignature(file.buffer, file.mimetype)) {
+      throw new UnprocessableEntityException('Dosya geçerli bir görsel değil');
+    }
+    const [current] = await this.database.db
+      .select({ id: assets.id, photoKey: assets.photoKey })
+      .from(assets)
+      .where(and(eq(assets.id, assetId), eq(assets.companyId, actor.companyId)))
+      .limit(1);
+    if (!current) throw new NotFoundException('Varlık bulunamadı');
+
+    const key = await saveFile(file.buffer, file.mimetype);
+    await this.database.db
+      .update(assets)
+      .set({ photoKey: key, photoMime: file.mimetype, updatedAt: new Date() })
+      .where(eq(assets.id, assetId));
+    if (current.photoKey) await removeFile(current.photoKey);
+    return { ok: true };
+  }
+
+  // İK ve patron her varlığın fotoğrafını görür; çalışan yalnızca kendine zimmetli (veya zimmetlenmiş) varlıkların.
+  async getPhoto(actor: Actor, assetId: string) {
+    const [asset] = await this.database.db
+      .select({ id: assets.id, photoKey: assets.photoKey, photoMime: assets.photoMime })
+      .from(assets)
+      .where(and(eq(assets.id, assetId), eq(assets.companyId, actor.companyId)))
+      .limit(1);
+    if (!asset) throw new NotFoundException('Varlık bulunamadı');
+
+    if (actor.role === 'employee') {
+      const [mine] = await this.database.db
+        .select({ id: assetAssignments.id })
+        .from(assetAssignments)
+        .where(and(eq(assetAssignments.assetId, assetId), eq(assetAssignments.employeeId, actor.employeeId ?? '')))
+        .limit(1);
+      if (!mine) throw new ForbiddenException('Bu fotoğrafa erişim yetkiniz yok');
+    }
+    if (!asset.photoKey || !asset.photoMime) throw new NotFoundException('Fotoğraf yok');
+    return { path: filePathFor(asset.photoKey), mimeType: asset.photoMime };
   }
 
   async create(actor: Actor, input: CreateAssetInput) {

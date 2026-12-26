@@ -19,6 +19,7 @@ export type NavKey =
   | 'employees'
   | 'leave'
   | 'shifts'
+  | 'attendance'
   | 'calendar'
   | 'assets'
   | 'documents'
@@ -39,6 +40,7 @@ const navItems: {
   { key: 'employees', href: '/employees', label: 'Çalışanlar', icon: 'fa-users' },
   { key: 'leave', href: '/leave', label: 'İzin ve onay', icon: 'fa-calendar-check' },
   { key: 'shifts', href: '/shifts', label: 'Vardiya', icon: 'fa-clock' },
+  { key: 'attendance', href: '/attendance', label: 'Puantaj', icon: 'fa-user-clock' },
   { key: 'calendar', href: '/calendar', label: 'Takvim', icon: 'fa-calendar-days' },
   { key: 'assets', href: '/assets', label: 'Zimmet', icon: 'fa-laptop' },
   { key: 'documents', href: '/documents', label: 'Belgeler', icon: 'fa-folder-open', hideFromBoss: true },

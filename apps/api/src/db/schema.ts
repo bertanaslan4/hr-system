@@ -3,6 +3,7 @@ import {
   boolean,
   check,
   date,
+  doublePrecision,
   index,
   integer,
   pgEnum,
@@ -438,4 +439,41 @@ export const pushTokens = pgTable(
     ...timestamps,
   },
   (t) => [uniqueIndex('push_tokens_token_uq').on(t.token), index('push_tokens_user_idx').on(t.userId)],
+);
+
+export const attendanceSourceEnum = pgEnum('attendance_source', ['self', 'hr']);
+
+// Günlük puantaj kaydı. workDate İstanbul takvim gününe göre; çalışan + gün başına en fazla bir kayıt.
+// Konumlar yalnızca kayıt amaçlıdır (geofence zorlaması yok).
+export const attendanceRecords = pgTable(
+  'attendance_records',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+    employeeId: uuid('employee_id')
+      .notNull()
+      .references(() => employees.id, { onDelete: 'cascade' }),
+    workDate: date('work_date').notNull(),
+    clockInAt: timestamp('clock_in_at', { withTimezone: true }).notNull(),
+    clockOutAt: timestamp('clock_out_at', { withTimezone: true }),
+    clockInLat: doublePrecision('clock_in_lat'),
+    clockInLng: doublePrecision('clock_in_lng'),
+    clockOutLat: doublePrecision('clock_out_lat'),
+    clockOutLng: doublePrecision('clock_out_lng'),
+    source: attendanceSourceEnum('source').notNull().default('self'),
+    note: text('note'),
+    editedBy: uuid('edited_by').references(() => employees.id, { onDelete: 'set null' }),
+    editedAt: timestamp('edited_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('attendance_employee_date_uq').on(t.employeeId, t.workDate),
+    index('attendance_company_date_idx').on(t.companyId, t.workDate),
+    check(
+      'attendance_clock_order_valid',
+      sql`${t.clockOutAt} is null or ${t.clockOutAt} >= ${t.clockInAt}`,
+    ),
+  ],
 );

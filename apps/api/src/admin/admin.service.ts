@@ -1,9 +1,20 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, count, eq, gte, ne, sql, sum } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
-import { companies, employees, loginEvents, plans, users } from '../db/schema.js';
+import { hashPassword } from '../auth/password.js';
+import { companies, companyModules, employees, loginEvents, plans, users } from '../db/schema.js';
+import { ensureCompanyModules, moduleStates } from '../modules/company-modules.js';
+import { CORE_MODULES, isModuleKey, MODULE_KEYS, type ModuleKey } from '../modules/module-keys.js';
 import { istanbulToday } from '../leave/leave.service.js';
-import type { CreatePlanInput, UpdateCompanyInput, UpdatePlanInput } from './admin.dto.js';
+import type {
+  CreateCompanyInput,
+  CreatePlanInput,
+  CreateHrUserInput,
+  UpdateCompanyInput,
+  UpdateCompanyModulesInput,
+  UpdateCompanyUserInput,
+  UpdatePlanInput,
+} from './admin.dto.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -107,6 +118,147 @@ export class AdminService {
     const [updated] = await this.db.update(companies).set(values).where(eq(companies.id, companyId)).returning();
     if (!updated) throw new NotFoundException('Şirket bulunamadı');
     return updated;
+  }
+
+  // Yeni şirket: tüm modüller açık, varsa ilk İK yöneticisi (ilk girişte parola değiştirir).
+  async createCompany(input: CreateCompanyInput) {
+    if (input.planId) {
+      const [plan] = await this.db.select({ id: plans.id }).from(plans).where(eq(plans.id, input.planId)).limit(1);
+      if (!plan) throw new NotFoundException('Paket bulunamadı');
+    }
+    try {
+      return await this.db.transaction(async (tx) => {
+        const [company] = await tx
+          .insert(companies)
+          .values({ name: input.name, planId: input.planId })
+          .returning();
+        if (!company) throw new BadRequestException('Şirket oluşturulamadı');
+        await ensureCompanyModules(tx, company.id);
+        if (input.hr) {
+          await tx.insert(users).values({
+            companyId: company.id,
+            email: input.hr.email,
+            role: 'hr',
+            passwordHash: await hashPassword(input.hr.password),
+            mustChangePassword: true,
+          });
+        }
+        return company;
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) throw new ConflictException('Bu e-posta ile zaten bir hesap var');
+      throw err;
+    }
+  }
+
+  // Şirket detayı: paket, durum, modül anahtarları ve İK yöneticileri.
+  async companyDetail(companyId: string) {
+    const [row] = await this.db
+      .select({
+        id: companies.id,
+        name: companies.name,
+        status: companies.subscriptionStatus,
+        planId: companies.planId,
+        planName: plans.name,
+        createdAt: companies.createdAt,
+      })
+      .from(companies)
+      .leftJoin(plans, eq(plans.id, companies.planId))
+      .where(and(eq(companies.id, companyId), notPlatformCompany))
+      .limit(1);
+    if (!row) throw new NotFoundException('Şirket bulunamadı');
+
+    const modules = await moduleStates(this.db, companyId, MODULE_KEYS);
+    const hrUsers = await this.db
+      .select({
+        id: users.id,
+        email: users.email,
+        isActive: users.isActive,
+        mustChangePassword: users.mustChangePassword,
+        lastLoginAt: users.lastLoginAt,
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .where(and(eq(users.companyId, companyId), eq(users.role, 'hr')))
+      .orderBy(users.email);
+    return { ...row, modules, hrUsers };
+  }
+
+  // Modül açma/kapama. Çekirdek modül kapatılamaz.
+  async updateCompanyModules(companyId: string, input: UpdateCompanyModulesInput) {
+    await this.assertCompany(companyId);
+    const entries = Object.entries(input.modules);
+    for (const [key, enabled] of entries) {
+      if (!isModuleKey(key)) throw new BadRequestException(`Bilinmeyen modül: ${key}`);
+      if (!enabled && CORE_MODULES.includes(key as ModuleKey)) {
+        throw new BadRequestException(`${key} çekirdek modül olduğu için kapatılamaz`);
+      }
+    }
+    await this.db.transaction(async (tx) => {
+      await ensureCompanyModules(tx, companyId);
+      for (const [key, enabled] of entries) {
+        await tx
+          .update(companyModules)
+          .set({ enabled, updatedAt: new Date() })
+          .where(and(eq(companyModules.companyId, companyId), eq(companyModules.moduleKey, key as ModuleKey)));
+      }
+    });
+    return moduleStates(this.db, companyId, MODULE_KEYS);
+  }
+
+  async createHrUser(companyId: string, input: CreateHrUserInput) {
+    await this.assertCompany(companyId);
+    try {
+      const [created] = await this.db
+        .insert(users)
+        .values({
+          companyId,
+          email: input.email,
+          role: 'hr',
+          passwordHash: await hashPassword(input.password),
+          mustChangePassword: true,
+        })
+        .returning({ id: users.id, email: users.email, isActive: users.isActive });
+      return created;
+    } catch (err) {
+      if (isUniqueViolation(err)) throw new ConflictException('Bu e-posta ile zaten bir hesap var');
+      throw err;
+    }
+  }
+
+  async updateHrUser(companyId: string, userId: string, input: UpdateCompanyUserInput) {
+    const [updated] = await this.db
+      .update(users)
+      .set({ isActive: input.isActive, updatedAt: new Date() })
+      .where(and(eq(users.id, userId), eq(users.companyId, companyId), eq(users.role, 'hr')))
+      .returning({ id: users.id, isActive: users.isActive });
+    if (!updated) throw new NotFoundException('İK kullanıcısı bulunamadı');
+    return updated;
+  }
+
+  // Parola sıfırlama: kullanıcı bir sonraki girişte değiştirmek zorunda; eski oturumlar geçersiz.
+  async resetHrPassword(companyId: string, userId: string, password: string) {
+    const [updated] = await this.db
+      .update(users)
+      .set({
+        passwordHash: await hashPassword(password),
+        mustChangePassword: true,
+        passwordChangedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(users.id, userId), eq(users.companyId, companyId), eq(users.role, 'hr')))
+      .returning({ id: users.id });
+    if (!updated) throw new NotFoundException('İK kullanıcısı bulunamadı');
+    return { ok: true };
+  }
+
+  private async assertCompany(companyId: string) {
+    const [row] = await this.db
+      .select({ id: companies.id })
+      .from(companies)
+      .where(and(eq(companies.id, companyId), notPlatformCompany))
+      .limit(1);
+    if (!row) throw new NotFoundException('Şirket bulunamadı');
   }
 
   // Paketler ve her pakette kaç şirket olduğu (ayrı sorguda sayılır).

@@ -7,7 +7,9 @@ import {
   upsertAssignmentSchema,
 } from './shifts.dto.js';
 import { ShiftsService } from './shifts.service.js';
+import { RequireModule } from '../modules/modules.decorator.js';
 
+@RequireModule('shifts')
 @Controller()
 export class ShiftsController {
   constructor(private readonly shifts: ShiftsService) {}

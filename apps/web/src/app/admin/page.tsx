@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '../../components/app-shell';
 import { Modal } from '../../components/modal';
@@ -9,6 +10,7 @@ import { KpiCard } from '../../components/kpi-card';
 import { ApiError } from '../../lib/api';
 import {
   adminCompanies,
+  createAdminCompany,
   adminOverview,
   adminPlans,
   createAdminPlan,
@@ -18,6 +20,7 @@ import {
   type AdminCompany,
   type AdminOverview,
   type AdminPlan,
+  type NewCompanyBody,
   type SubscriptionStatus,
 } from '../../lib/admin';
 import { clearSession } from '../../lib/session';
@@ -71,6 +74,7 @@ export default function AdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showNewPlan, setShowNewPlan] = useState(false);
+  const [showNewCompany, setShowNewCompany] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const handle = useCallback(
@@ -220,7 +224,12 @@ export default function AdminPage() {
       {tab === 'companies' && (
         <div className="card">
           <div className="card-header border-0 pb-0">
-            <h6>Şirketler</h6>
+            <div className="d-flex justify-content-between align-items-center">
+              <h6 className="mb-0">Şirketler</h6>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowNewCompany(true)}>
+                <i className="fa-solid fa-plus me-1" aria-hidden="true" /> Yeni şirket
+              </button>
+            </div>
           </div>
           <div className="card-body px-1 pt-2 pb-2">
             {companies === null && !error && <p className="text-body-secondary px-3 mb-0">Yükleniyor…</p>}
@@ -259,6 +268,19 @@ export default function AdminPage() {
           </div>
         </div>
       )}
+
+      <Modal open={showNewCompany} title="Yeni şirket" onClose={() => setShowNewCompany(false)} size="lg">
+        <NewCompanyForm
+          token={token}
+          plans={plans ?? []}
+          busy={busy}
+          onCreated={(id) => {
+            setShowNewCompany(false);
+            router.push(`/admin/companies/${id}`);
+          }}
+          onError={(e) => handle(e, 'Şirket oluşturulamadı.')}
+        />
+      </Modal>
 
       {tab === 'plans' && (
         <>
@@ -336,7 +358,7 @@ function CompanyRow({
   const dirty = (planId || null) !== company.planId || status !== company.status;
   return (
     <tr>
-      <td>{company.name}</td>
+      <td><Link href={`/admin/companies/${company.id}`}>{company.name}</Link></td>
       <td>
         <select className="form-select form-select-sm" aria-label={`${company.name} paketi`} value={planId} onChange={(e) => setPlanId(e.target.value)} disabled={busy}>
           <option value="">Paket yok</option>
@@ -444,5 +466,89 @@ function NewPlanForm({
         </form>
       </div>
     </div>
+  );
+}
+
+function NewCompanyForm({
+  token,
+  plans,
+  busy,
+  onCreated,
+  onError,
+}: {
+  token?: string;
+  plans: AdminPlan[];
+  busy: boolean;
+  onCreated: (id: string) => void;
+  onError: (e: unknown) => void;
+}) {
+  const [name, setName] = useState('');
+  const [planId, setPlanId] = useState('');
+  const [hrEmail, setHrEmail] = useState('');
+  const [hrPassword, setHrPassword] = useState('');
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!token) return;
+    const email = hrEmail.trim();
+    if (email && hrPassword.length < 8) {
+      setLocalError('İK yöneticisi parolası en az 8 karakter olmalı.');
+      return;
+    }
+    if (name.trim().length < 2) {
+      setLocalError('Şirket adı en az 2 karakter olmalı.');
+      return;
+    }
+    setLocalError(null);
+    const body: NewCompanyBody = {
+      name: name.trim(),
+      planId: planId || null,
+      hr: email ? { email, password: hrPassword } : null,
+    };
+    setSubmitting(true);
+    try {
+      const created = await createAdminCompany(token, body);
+      onCreated(created.id);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) setLocalError(err.message);
+      else onError(err);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const disabled = busy || submitting;
+  return (
+    <form onSubmit={onSubmit} noValidate className="row g-3">
+      <div className="col-md-6">
+        <label className="form-label" htmlFor="nc-name">Şirket adı</label>
+        <input id="nc-name" className="form-control" value={name} onChange={(e) => setName(e.target.value)} disabled={disabled} />
+      </div>
+      <div className="col-md-6">
+        <label className="form-label" htmlFor="nc-plan">Paket</label>
+        <select id="nc-plan" className="form-select" value={planId} onChange={(e) => setPlanId(e.target.value)} disabled={disabled}>
+          <option value="">Paket yok</option>
+          {plans.filter((p) => p.isActive).map((p) => (
+            <option key={p.id} value={p.id}>{p.name}</option>
+          ))}
+        </select>
+      </div>
+      <div className="col-12"><h6 className="mb-0">İlk İK yöneticisi (isteğe bağlı)</h6></div>
+      <div className="col-md-6">
+        <label className="form-label" htmlFor="nc-hr-email">E-posta</label>
+        <input id="nc-hr-email" type="email" className="form-control" value={hrEmail} onChange={(e) => setHrEmail(e.target.value)} disabled={disabled} />
+      </div>
+      <div className="col-md-6">
+        <label className="form-label" htmlFor="nc-hr-password">Geçici parola</label>
+        <input id="nc-hr-password" type="password" className="form-control" value={hrPassword} onChange={(e) => setHrPassword(e.target.value)} disabled={disabled} autoComplete="new-password" />
+        <div className="form-text">En az 8 karakter. İK yöneticisi ilk girişte parolasını değiştirir.</div>
+      </div>
+      <div className="col-12 d-flex justify-content-end">
+        <button type="submit" className="btn btn-primary" disabled={disabled || !name.trim()}>Şirketi oluştur</button>
+      </div>
+      {localError && <div className="col-12"><div className="alert alert-danger py-2 mb-0" role="alert">{localError}</div></div>}
+    </form>
   );
 }

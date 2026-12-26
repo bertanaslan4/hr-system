@@ -8,6 +8,7 @@ import { DatabaseService } from './database.service.js';
 import { inArray } from 'drizzle-orm';
 import { companies, employees, leaveBalances, leaveTypes, plans, publicHolidays, users } from './schema.js';
 import { and, isNull } from 'drizzle-orm';
+import { ensureCompanyModules } from '../modules/company-modules.js';
 
 const DEV_PASSWORD = '12345678';
 const companyName = 'Örnek Saha A.Ş.';
@@ -25,6 +26,7 @@ async function seed(): Promise<void> {
     const companyRow =
       existing ?? (await db.insert(companies).values({ name: companyName }).returning())[0];
     if (!companyRow) throw new Error('company could not be created');
+    await ensureCompanyModules(db, companyRow.id);
 
     const types = await db
       .insert(leaveTypes)
@@ -120,6 +122,7 @@ async function seed(): Promise<void> {
       (await db.query.companies.findFirst({ where: (c, { eq }) => eq(c.name, 'Saha İK Platform') })) ??
       (await db.insert(companies).values({ name: 'Saha İK Platform' }).returning())[0];
     if (!platformCompany) throw new Error('platform company could not be created');
+    await ensureCompanyModules(db, platformCompany.id);
     await db
       .insert(users)
       .values({ companyId: platformCompany.id, email: 'admin@platform.test', role: 'platform_admin', passwordHash })

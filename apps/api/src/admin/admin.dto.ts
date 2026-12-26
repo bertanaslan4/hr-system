@@ -26,3 +26,36 @@ export const updateCompanySchema = z
 export type CreatePlanInput = z.infer<typeof createPlanSchema>;
 export type UpdatePlanInput = z.infer<typeof updatePlanSchema>;
 export type UpdateCompanyInput = z.infer<typeof updateCompanySchema>;
+
+export const hrPasswordSchema = z.string().min(8).max(128);
+
+const hrAccountSchema = z.object({
+  email: z.email().max(254).transform((v) => v.trim().toLowerCase()),
+  password: hrPasswordSchema,
+});
+
+// Yeni şirket: ad, paket ve isteğe bağlı ilk İK yöneticisi.
+export const createCompanySchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  planId: z.uuid().nullable().default(null),
+  hr: hrAccountSchema.nullable().default(null),
+});
+
+export const updateCompanyModulesSchema = z.object({
+  modules: z
+    .record(z.string(), z.boolean())
+    .refine((v) => Object.keys(v).length > 0, { message: 'En az bir modül gönderilmeli' }),
+});
+
+export const createHrUserSchema = hrAccountSchema;
+
+export const updateCompanyUserSchema = z
+  .object({ isActive: z.boolean().optional() })
+  .refine((v) => v.isActive !== undefined, { message: 'En az bir alan gönderilmeli' });
+
+export const resetHrPasswordSchema = z.object({ password: hrPasswordSchema });
+
+export type CreateCompanyInput = z.infer<typeof createCompanySchema>;
+export type UpdateCompanyModulesInput = z.infer<typeof updateCompanyModulesSchema>;
+export type CreateHrUserInput = z.infer<typeof createHrUserSchema>;
+export type UpdateCompanyUserInput = z.infer<typeof updateCompanyUserSchema>;

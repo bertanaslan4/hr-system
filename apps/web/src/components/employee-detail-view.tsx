@@ -12,6 +12,7 @@ import { Modal } from './modal';
 import { ApiError, saveBlob } from '../lib/api';
 import { formatDateTime, listAssets, listMyAssets, type Asset, type MyAssignment } from '../lib/assets';
 import { downloadDocument, formatFileSize, listDocuments, type DocumentItem } from '../lib/documents';
+import { type ModuleKey, useEnabledModules } from '../lib/modules';
 import {
   educationLabels,
   getEmployeeDetails,
@@ -34,6 +35,8 @@ type Tab = 'personal' | 'assets' | 'documents';
 export function EmployeeDetailView({ employeeId }: { employeeId: string }) {
   const router = useRouter();
   const session = useRequireSession();
+  const enabledModules = useEnabledModules(session?.user.role);
+  const modulesOn = (key: ModuleKey) => !enabledModules || enabledModules.has(key);
   const signOut = useSignOut();
   const token = session?.accessToken;
   const role = session?.user.role;
@@ -153,8 +156,8 @@ export function EmployeeDetailView({ employeeId }: { employeeId: string }) {
   const canEditDetails = isHr;
   const tabs: { key: Tab; label: string; icon: string; show: boolean }[] = [
     { key: 'personal', label: 'Kişisel bilgiler', icon: 'fa-id-card', show: true },
-    { key: 'assets', label: 'Zimmetler', icon: 'fa-laptop', show: isHr || isSelf },
-    { key: 'documents', label: 'Belgeler', icon: 'fa-folder-open', show: isHr || isSelf },
+    { key: 'assets', label: 'Zimmetler', icon: 'fa-laptop', show: (isHr || isSelf) && modulesOn('assets') },
+    { key: 'documents', label: 'Belgeler', icon: 'fa-folder-open', show: (isHr || isSelf) && modulesOn('documents') },
   ];
 
   async function reactivate() {

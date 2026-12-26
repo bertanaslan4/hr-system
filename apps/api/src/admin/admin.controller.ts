@@ -3,7 +3,16 @@ import { z } from 'zod';
 import { Roles } from '../auth/auth.guard.js';
 import { parseOrBadRequest } from '../common/actor.js';
 import { AdminService } from './admin.service.js';
-import { createPlanSchema, updateCompanySchema, updatePlanSchema } from './admin.dto.js';
+import {
+  createCompanySchema,
+  createHrUserSchema,
+  createPlanSchema,
+  resetHrPasswordSchema,
+  updateCompanyModulesSchema,
+  updateCompanySchema,
+  updateCompanyUserSchema,
+  updatePlanSchema,
+} from './admin.dto.js';
 
 // Süper admin uç noktaları: yalnızca platform_admin rolü.
 @Controller('admin')
@@ -19,6 +28,44 @@ export class AdminController {
   @Get('companies')
   companies() {
     return this.admin.listCompanies();
+  }
+
+  @Post('companies')
+  createCompany(@Body() body: unknown) {
+    return this.admin.createCompany(parseOrBadRequest(createCompanySchema, body));
+  }
+
+  @Get('companies/:id')
+  companyDetail(@Param('id') id: string) {
+    return this.admin.companyDetail(parseOrBadRequest(z.uuid(), id));
+  }
+
+  @Patch('companies/:id/modules')
+  updateCompanyModules(@Param('id') id: string, @Body() body: unknown) {
+    return this.admin.updateCompanyModules(
+      parseOrBadRequest(z.uuid(), id),
+      parseOrBadRequest(updateCompanyModulesSchema, body),
+    );
+  }
+
+  @Post('companies/:id/hr-users')
+  createHrUser(@Param('id') id: string, @Body() body: unknown) {
+    return this.admin.createHrUser(parseOrBadRequest(z.uuid(), id), parseOrBadRequest(createHrUserSchema, body));
+  }
+
+  @Patch('companies/:id/users/:userId')
+  updateHrUser(@Param('id') id: string, @Param('userId') userId: string, @Body() body: unknown) {
+    return this.admin.updateHrUser(
+      parseOrBadRequest(z.uuid(), id),
+      parseOrBadRequest(z.uuid(), userId),
+      parseOrBadRequest(updateCompanyUserSchema, body),
+    );
+  }
+
+  @Post('companies/:id/users/:userId/reset-password')
+  resetHrPassword(@Param('id') id: string, @Param('userId') userId: string, @Body() body: unknown) {
+    const { password } = parseOrBadRequest(resetHrPasswordSchema, body);
+    return this.admin.resetHrPassword(parseOrBadRequest(z.uuid(), id), parseOrBadRequest(z.uuid(), userId), password);
   }
 
   @Patch('companies/:id')

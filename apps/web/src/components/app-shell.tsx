@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
+import { MODULE_LABELS, type ModuleKey, useEnabledModules } from '../lib/modules';
 import type { Role } from '../lib/session';
 import { BrandLogo } from './brand-logo';
 import { NotificationBell } from './notification-bell';
@@ -36,18 +37,19 @@ const navItems: {
   hrOnly?: boolean;
   platformOnly?: boolean;
   hideFromBoss?: boolean;
+  module?: ModuleKey;
 }[] = [
   { key: 'overview', href: '/', label: 'Genel bakış', icon: 'fa-chart-pie' },
-  { key: 'employees', href: '/employees', label: 'Çalışanlar', icon: 'fa-users' },
-  { key: 'leave', href: '/leave', label: 'İzin ve onay', icon: 'fa-calendar-check' },
-  { key: 'shifts', href: '/shifts', label: 'Vardiya', icon: 'fa-clock' },
-  { key: 'attendance', href: '/attendance', label: 'Puantaj', icon: 'fa-user-clock' },
-  { key: 'calendar', href: '/calendar', label: 'Takvim', icon: 'fa-calendar-days' },
-  { key: 'assets', href: '/assets', label: 'Zimmet', icon: 'fa-laptop' },
-  { key: 'documents', href: '/documents', label: 'Belgeler', icon: 'fa-folder-open', hideFromBoss: true },
-  { key: 'balances', href: '/balances', label: 'İzin bakiyeleri', icon: 'fa-scale-balanced', hrOnly: true },
-  { key: 'holidays', href: '/holidays', label: 'Resmi tatiller', icon: 'fa-umbrella-beach', hrOnly: true },
-  { key: 'audit', href: '/audit-logs', label: 'Denetim kaydı', icon: 'fa-clipboard-list', hrOnly: true },
+  { key: 'employees', href: '/employees', label: 'Çalışanlar', icon: 'fa-users', module: 'employees' },
+  { key: 'leave', href: '/leave', label: 'İzin ve onay', icon: 'fa-calendar-check', module: 'leave' },
+  { key: 'shifts', href: '/shifts', label: 'Vardiya', icon: 'fa-clock', module: 'shifts' },
+  { key: 'attendance', href: '/attendance', label: 'Puantaj', icon: 'fa-user-clock', module: 'attendance' },
+  { key: 'calendar', href: '/calendar', label: 'Takvim', icon: 'fa-calendar-days', module: 'calendar' },
+  { key: 'assets', href: '/assets', label: 'Zimmet', icon: 'fa-laptop', module: 'assets' },
+  { key: 'documents', href: '/documents', label: 'Belgeler', icon: 'fa-folder-open', hideFromBoss: true, module: 'documents' },
+  { key: 'balances', href: '/balances', label: 'İzin bakiyeleri', icon: 'fa-scale-balanced', hrOnly: true, module: 'leave' },
+  { key: 'holidays', href: '/holidays', label: 'Resmi tatiller', icon: 'fa-umbrella-beach', hrOnly: true, module: 'holidays' },
+  { key: 'audit', href: '/audit-logs', label: 'Denetim kaydı', icon: 'fa-clipboard-list', hrOnly: true, module: 'audit' },
   { key: 'admin', href: '/admin', label: 'Süper admin', icon: 'fa-shield-halved', platformOnly: true },
 ];
 
@@ -65,11 +67,18 @@ type AppShellProps = {
 // Tema seçimi (açık/koyu) tarayıcıda saklanır; 1200px altında menü paneli açılır/kapanır.
 export function AppShell({ role, active, breadcrumb, onLogout, children }: AppShellProps) {
   // Süper admin yalnızca kendi paneli menüsünü görür; diğer roller bu öğeleri görmez.
-  const visibleItems = navItems.filter((item) =>
-    role === 'platform_admin'
-      ? item.platformOnly
-      : !item.platformOnly && (!item.hrOnly || role === 'hr') && !(item.hideFromBoss && role === 'boss'),
+  // Şirket modülü kapalıysa menüde görünmez ve sayfası "etkin değil" uyarısı gösterir.
+  const enabledModules = useEnabledModules(role);
+  const moduleOn = (item: { module?: ModuleKey }) => !enabledModules || !item.module || enabledModules.has(item.module);
+  const visibleItems = navItems.filter(
+    (item) =>
+      (role === 'platform_admin'
+        ? item.platformOnly
+        : !item.platformOnly && (!item.hrOnly || role === 'hr') && !(item.hideFromBoss && role === 'boss')) &&
+      moduleOn(item),
   );
+  const activeItem = navItems.find((item) => item.key === active);
+  const activeDisabled = !!activeItem && !moduleOn(activeItem);
   const [menuOpen, setMenuOpen] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
 
@@ -200,7 +209,16 @@ export function AppShell({ role, active, breadcrumb, onLogout, children }: AppSh
               </ol>
             </nav>
           </div>
-          {children}
+          {activeDisabled && activeItem?.module ? (
+            <div className="card">
+              <div className="card-body">
+                <h6 className="mb-2">{MODULE_LABELS[activeItem.module]} modülü etkin değil</h6>
+                <p className="text-body-secondary mb-0">Bu modül şirketiniz için açık değil. Açılması için b-HR ile iletişime geçin.</p>
+              </div>
+            </div>
+          ) : (
+            children
+          )}
         </div>
       </main>
 

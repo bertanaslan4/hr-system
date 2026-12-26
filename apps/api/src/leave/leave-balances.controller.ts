@@ -3,7 +3,9 @@ import { Roles } from '../auth/auth.guard.js';
 import { type Actor, CurrentActor, parseOrBadRequest, requireEmployee } from '../common/actor.js';
 import { listBalancesQuerySchema, myBalancesQuerySchema, upsertBalanceSchema } from './leave-balances.dto.js';
 import { LeaveBalancesService } from './leave-balances.service.js';
+import { RequireModule } from '../modules/modules.decorator.js';
 
+@RequireModule('leave')
 @Controller('leave-balances')
 export class LeaveBalancesController {
   constructor(private readonly balances: LeaveBalancesService) {}

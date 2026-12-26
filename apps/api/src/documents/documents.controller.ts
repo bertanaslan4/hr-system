@@ -21,7 +21,9 @@ import { type Actor, CurrentActor, parseOrBadRequest } from '../common/actor.js'
 import { createDocumentRequestSchema, uploadDocumentFieldsSchema } from './documents.dto.js';
 import { DocumentsService, type UploadedFileLike } from './documents.service.js';
 import { MAX_UPLOAD_BYTES } from './storage.js';
+import { RequireModule } from '../modules/modules.decorator.js';
 
+@RequireModule('documents')
 @Controller('documents')
 export class DocumentsController {
   constructor(private readonly documents: DocumentsService) {}
@@ -65,6 +67,7 @@ export class DocumentsController {
   }
 }
 
+@RequireModule('documents')
 @Controller('document-requests')
 export class DocumentRequestsController {
   constructor(private readonly documents: DocumentsService) {}

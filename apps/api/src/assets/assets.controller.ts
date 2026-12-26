@@ -10,7 +10,9 @@ import { Roles } from '../auth/auth.guard.js';
 import { type Actor, CurrentActor, parseOrBadRequest } from '../common/actor.js';
 import { assignAssetSchema, createAssetSchema, returnAssetSchema } from './assets.dto.js';
 import { AssetsService } from './assets.service.js';
+import { RequireModule } from '../modules/modules.decorator.js';
 
+@RequireModule('assets')
 @Controller('assets')
 export class AssetsController {
   constructor(private readonly assets: AssetsService) {}

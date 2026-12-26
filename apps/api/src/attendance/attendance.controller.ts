@@ -11,11 +11,13 @@ import {
   updateRecordSchema,
 } from './attendance.dto.js';
 import { AttendanceService } from './attendance.service.js';
+import { RequireModule } from '../modules/modules.decorator.js';
 
 const csvCell = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
 
 const hm = (minutes: number) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
 
+@RequireModule('attendance')
 @Controller('attendance')
 export class AttendanceController {
   constructor(private readonly attendance: AttendanceService) {}

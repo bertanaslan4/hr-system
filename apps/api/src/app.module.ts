@@ -11,6 +11,7 @@ import { AttendanceModule } from './attendance/attendance.module.js';
 import { AuditModule } from './audit/audit.module.js';
 import { HolidaysModule } from './holidays/holidays.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { ModulesModule } from './modules/modules.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { AdminModule } from './admin/admin.module.js';
 import { AssetsModule } from './assets/assets.module.js';
@@ -22,6 +23,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   imports: [
     DatabaseModule,
     AuthModule,
+    ModulesModule,
     LeaveModule,
     EmployeesModule,
     ShiftsModule,

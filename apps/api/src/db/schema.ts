@@ -8,6 +8,7 @@ import {
   integer,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   time,
   timestamp,
@@ -15,6 +16,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
+import { MODULE_KEYS } from '../modules/module-keys.js';
 
 // Çalışma tipi: vardiyalı/saha veya ofis. Hedef sektörlerin ikisi de desteklenir.
 export const workTypeEnum = pgEnum('work_type', ['shift', 'office']);
@@ -62,6 +64,21 @@ export const companies = pgTable('companies', {
   subscriptionStatus: subscriptionStatusEnum('subscription_status').notNull().default('active'),
   ...timestamps,
 });
+
+// Şirket modülleri: her şirket için hangi özelliklerin açık olduğu. Satır yoksa modül kapalı sayılır.
+export const moduleKeyEnum = pgEnum('module_key', MODULE_KEYS);
+export const companyModules = pgTable(
+  'company_modules',
+  {
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+    moduleKey: moduleKeyEnum('module_key').notNull(),
+    enabled: boolean('enabled').notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.moduleKey] })],
+);
 
 export const employees = pgTable(
   'employees',

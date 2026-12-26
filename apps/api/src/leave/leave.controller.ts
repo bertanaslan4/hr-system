@@ -7,8 +7,10 @@ import {
   listLeaveRequestsQuerySchema,
 } from './leave.dto.js';
 import { LeaveService } from './leave.service.js';
+import { RequireModule } from '../modules/modules.decorator.js';
 
 // Patron (boss) salt okunur: yalnızca listeleme yapabilir.
+@RequireModule('leave')
 @Controller('leave-requests')
 export class LeaveController {
   constructor(private readonly leave: LeaveService) {}

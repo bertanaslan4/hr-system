@@ -3,7 +3,9 @@ import { Roles } from '../auth/auth.guard.js';
 import { type Actor, CurrentActor, parseOrBadRequest } from '../common/actor.js';
 import { createHolidaySchema } from './holidays.dto.js';
 import { HolidaysService } from './holidays.service.js';
+import { RequireModule } from '../modules/modules.decorator.js';
 
+@RequireModule('holidays')
 @Controller('holidays')
 export class HolidaysController {
   constructor(private readonly holidays: HolidaysService) {}

@@ -41,11 +41,19 @@ export const updateEmployeeSchema = z
     workType: z.enum(['shift', 'office']).optional(),
     managerId: z.uuid().nullable().optional(),
     hiredAt: z.iso.date().optional(),
-    status: z.enum(['active', 'inactive']).optional(),
+    // Pasife alma yalnızca işten çıkış ucuyla yapılır; buradan yalnızca yeniden aktifleştirme yapılabilir.
+    status: z.literal('active').optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'En az bir alan gerekli' });
 
 export type UpdateEmployeeInput = z.infer<typeof updateEmployeeSchema>;
+
+export const offboardEmployeeSchema = z.object({
+  terminatedAt: z.iso.date(),
+  reason: z.string().trim().max(200).optional().transform((v) => (v ? v : null)),
+});
+
+export type OffboardEmployeeInput = z.infer<typeof offboardEmployeeSchema>;
 
 export const resetPasswordSchema = z.object({
   password: z.string().min(8).max(128),

@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { ApiError } from '../lib/api';
-import { employeeStatusLabels, resetEmployeePassword, updateEmployee, workTypeLabels, type Employee, type EmployeeStatus, type WorkType } from '../lib/employees';
+import { resetEmployeePassword, updateEmployee, workTypeLabels, type Employee, type WorkType } from '../lib/employees';
 
 const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const dateRe = /^\d{4}-\d{2}-\d{2}$/;
@@ -23,7 +23,6 @@ export function EmployeeEditForm({ token, employee, managers, onSaved, onCancel 
   const [workType, setWorkType] = useState<WorkType>(employee.workType);
   const [managerId, setManagerId] = useState(employee.managerId ?? '');
   const [hiredAt, setHiredAt] = useState(employee.hiredAt);
-  const [status, setStatus] = useState<EmployeeStatus>(employee.status);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -45,7 +44,6 @@ export function EmployeeEditForm({ token, employee, managers, onSaved, onCancel 
     if (workType !== employee.workType) body.workType = workType;
     if ((managerId || null) !== employee.managerId) body.managerId = managerId || null;
     if (hiredAt !== employee.hiredAt) body.hiredAt = hiredAt;
-    if (status !== employee.status) body.status = status;
 
     if (Object.keys(body).length === 0) return onCancel();
 
@@ -101,15 +99,6 @@ export function EmployeeEditForm({ token, employee, managers, onSaved, onCancel 
           <div className="col-md-4">
             <label htmlFor="edit-hired" className="form-label fw-semibold">İşe giriş tarihi</label>
             <input id="edit-hired" type="date" className="form-control" value={hiredAt} onChange={(e) => setHiredAt(e.target.value)} disabled={saving} />
-          </div>
-          <div className="col-md-4">
-            <label htmlFor="edit-status" className="form-label fw-semibold">Durum</label>
-            <select id="edit-status" className="form-select" value={status} onChange={(e) => setStatus(e.target.value as EmployeeStatus)} disabled={saving}>
-              {(Object.keys(employeeStatusLabels) as EmployeeStatus[]).map((k) => (
-                <option key={k} value={k}>{employeeStatusLabels[k]}</option>
-              ))}
-            </select>
-            <div className="form-text">Pasif çalışanın giriş hesabı kapanır.</div>
           </div>
 
           {error && (

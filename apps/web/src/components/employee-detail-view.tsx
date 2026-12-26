@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AppShell } from './app-shell';
 import { AuthImage } from './auth-image';
 import { EmployeeEditForm } from './employee-edit-form';
+import { OffboardForm } from './offboard-form';
 import { FileDropzone } from './file-dropzone';
 import { Modal } from './modal';
 import { ApiError, saveBlob } from '../lib/api';
@@ -18,7 +19,7 @@ import {
   type EducationLevel,
   type EmployeeDetails,
 } from '../lib/employee-details';
-import { employeeStatusLabels, formatHireDate, listEmployees, workTypeLabels, type Employee } from '../lib/employees';
+import { employeeStatusLabels, formatHireDate, listEmployees, updateEmployee, workTypeLabels, type Employee } from '../lib/employees';
 import { MAX_PHOTO_MB, PHOTO_TYPES, employeePhotoPath, initials, uploadEmployeePhoto } from '../lib/photos';
 import { clearSession } from '../lib/session';
 import { errorMessage, isUnauthorized, useRequireSession, useSignOut } from '../lib/use-session';
@@ -47,6 +48,7 @@ export function EmployeeDetailView({ employeeId }: { employeeId: string }) {
   const [tab, setTab] = useState<Tab>('personal');
   const [photoVersion, setPhotoVersion] = useState(0);
   const [showEdit, setShowEdit] = useState(false);
+  const [showOffboard, setShowOffboard] = useState(false);
   const [showPhoto, setShowPhoto] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'danger' | 'warning'; text: string } | null>(null);
 
@@ -155,6 +157,17 @@ export function EmployeeDetailView({ employeeId }: { employeeId: string }) {
     { key: 'documents', label: 'Belgeler', icon: 'fa-folder-open', show: isHr || isSelf },
   ];
 
+  async function reactivate() {
+    if (!token || !employee) return;
+    try {
+      await updateEmployee(token, employee.id, { status: 'active' });
+      setNotice({ type: 'success', text: 'Çalışan yeniden aktifleştirildi. Giriş hesabı açıldı.' });
+      setRetryKey((k) => k + 1);
+    } catch (err) {
+      setNotice({ type: 'danger', text: err instanceof ApiError ? err.message : 'Çalışan aktifleştirilemedi.' });
+    }
+  }
+
   return (
     <AppShell role={session.user.role} active="employees" breadcrumb="Çalışan detayı" onLogout={signOut}>
       <div className="app-page-head d-flex flex-wrap gap-3 align-items-center justify-content-between mb-3">
@@ -162,9 +175,20 @@ export function EmployeeDetailView({ employeeId }: { employeeId: string }) {
           <i className="fa-solid fa-arrow-left me-1" aria-hidden="true" /> Çalışanlar
         </Link>
         {isHr && employee && (
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowEdit(true)}>
-            <i className="fa-solid fa-pen me-1" aria-hidden="true" /> Düzenle
-          </button>
+          <div className="d-flex gap-2">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowEdit(true)}>
+              <i className="fa-solid fa-pen me-1" aria-hidden="true" /> Düzenle
+            </button>
+            {employee.status === 'active' ? (
+              <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => setShowOffboard(true)}>
+                <i className="fa-solid fa-user-minus me-1" aria-hidden="true" /> İşten çıkar
+              </button>
+            ) : (
+              <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => reactivate()}>
+                <i className="fa-solid fa-user-check me-1" aria-hidden="true" /> Yeniden aktifleştir
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -377,6 +401,27 @@ export function EmployeeDetailView({ employeeId }: { employeeId: string }) {
           </div>
         </div>
       )}
+
+      {employee && employee.status === 'inactive' && (
+        <div className="alert alert-secondary py-2" role="status">
+          <strong>Eski çalışan.</strong> İşten çıkış tarihi: {employee.terminatedAt ?? '—'}
+          {employee.terminationReason && <> · Neden: {employee.terminationReason}</>}. Kayıtları görüntülenebilir; giriş yapamaz.
+        </div>
+      )}
+
+      <Modal open={showOffboard} title="İşten çıkış" onClose={() => setShowOffboard(false)}>
+        {token && employee && (
+          <OffboardForm
+            token={token}
+            employee={employee}
+            onDone={() => {
+              setShowOffboard(false);
+              setNotice({ type: 'success', text: 'Çalışan eski çalışanlar listesine taşındı.' });
+              setRetryKey((k) => k + 1);
+            }}
+          />
+        )}
+      </Modal>
 
       <Modal open={showEdit} title="Çalışanı düzenle" onClose={() => setShowEdit(false)}>
         {token && employee && (

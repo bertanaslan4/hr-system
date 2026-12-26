@@ -4,8 +4,16 @@ import { alias } from 'drizzle-orm/pg-core';
 import { hashPassword } from '../auth/password.js';
 import type { Actor } from '../common/actor.js';
 import { DatabaseService } from '../db/database.service.js';
-import { employees, leaveRequests, users } from '../db/schema.js';
-import type { CreateEmployeeInput, UpdateEmployeeInput } from './employees.dto.js';
+import {
+  assetAssignments,
+  attendanceRecords,
+  employees,
+  leaveRequests,
+  shiftAssignments,
+  users,
+} from '../db/schema.js';
+import { istanbulToday } from '../leave/leave.service.js';
+import type { CreateEmployeeInput, OffboardEmployeeInput, UpdateEmployeeInput } from './employees.dto.js';
 import { assertPlanCapacity } from '../plans/plan-limits.js';
 
 const managers = alias(employees, 'managers');
@@ -39,6 +47,8 @@ export class EmployeesService {
         workType: employees.workType,
         status: employees.status,
         hiredAt: employees.hiredAt,
+        terminatedAt: employees.terminatedAt,
+        terminationReason: employees.terminationReason,
         managerId: employees.managerId,
         managerName: managers.fullName,
         hasAccount: sql<boolean>`exists (select 1 from ${users} where ${users.employeeId} = ${employees.id})`,
@@ -115,6 +125,72 @@ export class EmployeesService {
     }
   }
 
+  // Yalnızca İK. Çalışan silinmez: durumu pasif olur, çıkış tarihi ve nedeni saklanır.
+  // Açık zimmet veya açık puantaj kaydı varken çıkış yapılamaz; gelecek tarihli vardiyalar kaldırılır.
+  async offboard(actor: Actor, employeeId: string, input: OffboardEmployeeInput) {
+    return this.database.db.transaction(async (tx) => {
+      const [current] = await tx
+        .select()
+        .from(employees)
+        .where(and(eq(employees.id, employeeId), eq(employees.companyId, actor.companyId)))
+        .for('update')
+        .limit(1);
+      if (!current) throw new NotFoundException('Çalışan bulunamadı');
+      if (current.status === 'inactive') throw new ConflictException('Çalışan zaten eski çalışan');
+      if (input.terminatedAt < current.hiredAt) {
+        throw new BadRequestException('Çıkış tarihi işe giriş tarihinden önce olamaz');
+      }
+      if (input.terminatedAt > istanbulToday()) {
+        throw new BadRequestException('Çıkış tarihi bugünden sonra olamaz');
+      }
+
+      const [openAsset] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(assetAssignments)
+        .where(and(eq(assetAssignments.employeeId, employeeId), sql`${assetAssignments.returnedAt} is null`));
+      if (openAsset && openAsset.count > 0) {
+        throw new ConflictException(`Üzerinde ${openAsset.count} zimmet var. Önce zimmetleri iade alın`);
+      }
+
+      const [openAttendance] = await tx
+        .select({ id: attendanceRecords.id })
+        .from(attendanceRecords)
+        .where(and(eq(attendanceRecords.employeeId, employeeId), sql`${attendanceRecords.clockOutAt} is null`))
+        .limit(1);
+      if (openAttendance) {
+        throw new ConflictException('Açık bir puantaj girişi var. Önce kaydı düzeltip çıkışını girin');
+      }
+
+      const [updated] = await tx
+        .update(employees)
+        .set({
+          status: 'inactive',
+          terminatedAt: input.terminatedAt,
+          terminationReason: input.reason,
+          updatedAt: new Date(),
+        })
+        .where(eq(employees.id, employeeId))
+        .returning();
+
+      await tx
+        .update(leaveRequests)
+        .set({ status: 'cancelled', updatedAt: new Date() })
+        .where(and(eq(leaveRequests.employeeId, employeeId), eq(leaveRequests.status, 'pending')));
+
+      await tx
+        .update(users)
+        .set({ isActive: false, updatedAt: new Date() })
+        .where(eq(users.employeeId, employeeId));
+
+      const removedShifts = await tx
+        .delete(shiftAssignments)
+        .where(and(eq(shiftAssignments.employeeId, employeeId), sql`${shiftAssignments.workDate} > ${input.terminatedAt}`))
+        .returning({ id: shiftAssignments.id });
+
+      return { ...updated, removedFutureShifts: removedShifts.length };
+    });
+  }
+
   // Yalnızca İK. Yönetici döngüsü engellenir; e-posta değişirse giriş hesabı da güncellenir;
   // pasife alınan çalışanın giriş hesabı devre dışı kalır.
   async update(actor: Actor, employeeId: string, input: UpdateEmployeeInput) {
@@ -189,14 +265,11 @@ export class EmployeesService {
       if (input.workType !== undefined) values.workType = input.workType;
       if (input.managerId !== undefined) values.managerId = input.managerId;
       if (input.hiredAt !== undefined) values.hiredAt = input.hiredAt;
-      if (input.status !== undefined) values.status = input.status;
-
-      // Pasife alınan çalışanın bekleyen talepleri otomatik iptal edilir.
-      if (input.status === 'inactive') {
-        await tx
-          .update(leaveRequests)
-          .set({ status: 'cancelled', updatedAt: new Date() })
-          .where(and(eq(leaveRequests.employeeId, employeeId), eq(leaveRequests.status, 'pending')));
+      if (input.status !== undefined) {
+        values.status = input.status;
+        // Yeniden aktifleştirmede eski çıkış bilgisi temizlenir.
+        values.terminatedAt = null;
+        values.terminationReason = null;
       }
 
       const [updated] = await tx.update(employees).set(values).where(eq(employees.id, employeeId)).returning();
@@ -204,7 +277,7 @@ export class EmployeesService {
       if (linkedUser) {
         const userValues: Partial<typeof users.$inferInsert> = {};
         if (input.email !== undefined) userValues.email = input.email;
-        if (input.status !== undefined) userValues.isActive = input.status === 'active';
+        if (input.status !== undefined) userValues.isActive = true;
         if (Object.keys(userValues).length > 0) {
           await tx
             .update(users)

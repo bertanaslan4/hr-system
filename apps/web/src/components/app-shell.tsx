@@ -20,6 +20,7 @@ export type NavKey =
   | 'leave'
   | 'shifts'
   | 'attendance'
+  | 'audit'
   | 'calendar'
   | 'assets'
   | 'documents'
@@ -46,6 +47,7 @@ const navItems: {
   { key: 'documents', href: '/documents', label: 'Belgeler', icon: 'fa-folder-open', hideFromBoss: true },
   { key: 'balances', href: '/balances', label: 'İzin bakiyeleri', icon: 'fa-scale-balanced', hrOnly: true },
   { key: 'holidays', href: '/holidays', label: 'Resmi tatiller', icon: 'fa-umbrella-beach', hrOnly: true },
+  { key: 'audit', href: '/audit-logs', label: 'Denetim kaydı', icon: 'fa-clipboard-list', hrOnly: true },
   { key: 'admin', href: '/admin', label: 'Süper admin', icon: 'fa-shield-halved', platformOnly: true },
 ];
 

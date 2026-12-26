@@ -71,6 +71,20 @@
       "when": 1798292597448,
       "tag": "0009_attendance_records",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798295113200,
+      "tag": "0010_audit_logs",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798296005492,
+      "tag": "0011_employee_termination",
+      "breakpoints": true
     }
   ]
 }

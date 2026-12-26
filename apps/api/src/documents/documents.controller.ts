@@ -15,6 +15,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { createReadStream } from 'node:fs';
 import { memoryStorage } from 'multer';
 import { z } from 'zod';
+import { Audit } from '../audit/audit.decorator.js';
 import { Roles } from '../auth/auth.guard.js';
 import { type Actor, CurrentActor, parseOrBadRequest } from '../common/actor.js';
 import { createDocumentRequestSchema, uploadDocumentFieldsSchema } from './documents.dto.js';
@@ -35,6 +36,7 @@ export class DocumentsController {
   @Post()
   @Roles('employee', 'hr')
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } }))
+  @Audit({ action: 'document.upload', entityType: 'document' })
   upload(
     @CurrentActor() actor: Actor,
     @UploadedFile() file: UploadedFileLike | undefined,
@@ -45,6 +47,7 @@ export class DocumentsController {
 
   @Get(':id/download')
   @Roles('employee', 'hr')
+  @Audit({ action: 'document.download', entityType: 'document', idParam: 'id' })
   async download(@CurrentActor() actor: Actor, @Param('id') id: string) {
     const file = await this.documents.getForDownload(actor, parseOrBadRequest(z.uuid(), id));
     return new StreamableFile(createReadStream(file.path), {
@@ -56,6 +59,7 @@ export class DocumentsController {
   @Delete(':id')
   @HttpCode(200)
   @Roles('hr')
+  @Audit({ action: 'document.delete', entityType: 'document', idParam: 'id' })
   remove(@CurrentActor() actor: Actor, @Param('id') id: string) {
     return this.documents.remove(actor, parseOrBadRequest(z.uuid(), id));
   }

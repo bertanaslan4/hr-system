@@ -32,6 +32,7 @@ export default function EmployeesPage() {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Employee | null>(null);
   const [retryKey, setRetryKey] = useState(0);
+  const [tab, setTab] = useState<'active' | 'former'>('active');
 
   const token = session?.accessToken;
   const role = session?.user.role;
@@ -62,13 +63,19 @@ export default function EmployeesPage() {
   const visible = useMemo(() => {
     const q = query.trim().toLocaleLowerCase('tr-TR');
     if (!employees) return [];
-    if (!q) return employees;
-    return employees.filter((e) =>
+    const inTab = employees.filter((e) => (tab === 'former' ? e.status === 'inactive' : e.status === 'active'));
+    if (!q) return inTab;
+    return inTab.filter((e) =>
       [e.fullName, e.email, e.title ?? '', e.managerName ?? ''].some((v) =>
         v.toLocaleLowerCase('tr-TR').includes(q),
       ),
     );
-  }, [employees, query]);
+  }, [employees, query, tab]);
+
+  const counts = {
+    active: (employees ?? []).filter((e) => e.status === 'active').length,
+    former: (employees ?? []).filter((e) => e.status === 'inactive').length,
+  };
 
   if (!session) return null;
 
@@ -95,6 +102,19 @@ export default function EmployeesPage() {
           )}
         </div>
       </div>
+
+      <ul className="nav nav-pills mb-3" role="tablist">
+        <li className="nav-item">
+          <button type="button" role="tab" aria-selected={tab === 'active'} className={`nav-link ${tab === 'active' ? 'active' : ''}`} onClick={() => setTab('active')}>
+            Aktif çalışanlar <span className="badge text-bg-light ms-1">{counts.active}</span>
+          </button>
+        </li>
+        <li className="nav-item">
+          <button type="button" role="tab" aria-selected={tab === 'former'} className={`nav-link ${tab === 'former' ? 'active' : ''}`} onClick={() => setTab('former')}>
+            Eski çalışanlar <span className="badge text-bg-light ms-1">{counts.former}</span>
+          </button>
+        </li>
+      </ul>
 
       {notice && (
         <div className={`alert alert-${notice.type} d-flex justify-content-between align-items-center`} role="alert">

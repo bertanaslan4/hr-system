@@ -8,6 +8,7 @@ import { LeaveModule } from './leave/leave.module.js';
 import { EmployeesModule } from './employees/employees.module.js';
 import { ShiftsModule } from './shifts/shifts.module.js';
 import { AttendanceModule } from './attendance/attendance.module.js';
+import { AuditModule } from './audit/audit.module.js';
 import { HolidaysModule } from './holidays/holidays.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
@@ -25,6 +26,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     EmployeesModule,
     ShiftsModule,
     AttendanceModule,
+    AuditModule,
     HolidaysModule,
     NotificationsModule,
     AdminModule,

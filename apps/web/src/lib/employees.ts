@@ -16,6 +16,8 @@ export type Employee = {
   managerName: string | null;
   hasAccount: boolean;
   hasPhoto: boolean;
+  terminatedAt: string | null; // YYYY-MM-DD, yalnızca eski çalışanlarda dolu
+  terminationReason: string | null;
 };
 
 export function listEmployees(token: string): Promise<Employee[]> {
@@ -29,7 +31,7 @@ export const workTypeLabels: Record<WorkType, string> = {
 
 export const employeeStatusLabels: Record<EmployeeStatus, string> = {
   active: 'Aktif',
-  inactive: 'Pasif',
+  inactive: 'Eski çalışan',
 };
 
 export function formatHireDate(iso: string): string {
@@ -62,6 +64,13 @@ export function updateEmployee(token: string, id: string, body: UpdateEmployeeBo
 
 export function resetEmployeePassword(token: string, id: string, password: string): Promise<{ ok: boolean }> {
   return apiRequest<{ ok: boolean }>(`/employees/${id}/reset-password`, { token, method: 'POST', body: { password } });
+}
+
+export type OffboardBody = { terminatedAt: string; reason?: string };
+
+// Çalışanı eski çalışan yapar. Kayıtlar silinmez; açık zimmet varsa sunucu reddeder.
+export function offboardEmployee(token: string, id: string, body: OffboardBody): Promise<Employee> {
+  return apiRequest<Employee>(`/employees/${id}/offboard`, { token, method: 'POST', body });
 }
 
 export function createEmployee(token: string, body: CreateEmployeeBody): Promise<Employee> {

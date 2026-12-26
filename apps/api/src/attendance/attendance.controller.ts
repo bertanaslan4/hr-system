@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Header, Param, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
+import { Audit } from '../audit/audit.decorator.js';
 import { Roles } from '../auth/auth.guard.js';
 import { type Actor, CurrentActor, parseOrBadRequest } from '../common/actor.js';
 import {
@@ -96,12 +97,14 @@ export class AttendanceController {
 
   @Post('manual')
   @Roles('hr')
+  @Audit({ action: 'attendance.manual_create', entityType: 'attendance' })
   createManual(@CurrentActor() actor: Actor, @Body() body: unknown) {
     return this.attendance.createManual(actor, parseOrBadRequest(manualRecordSchema, body));
   }
 
   @Put(':id')
   @Roles('hr')
+  @Audit({ action: 'attendance.update', entityType: 'attendance', idParam: 'id' })
   update(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
     return this.attendance.update(actor, id, parseOrBadRequest(updateRecordSchema, body));
   }

@@ -81,6 +81,9 @@ export const employees = pgTable(
     workType: workTypeEnum('work_type').notNull(),
     status: employeeStatusEnum('status').notNull().default('active'),
     hiredAt: date('hired_at').notNull(),
+    // İşten çıkış: kayıtlar silinmez, çalışan "eski çalışan" olarak kalır.
+    terminatedAt: date('terminated_at'),
+    terminationReason: text('termination_reason'),
     ...timestamps,
   },
   (t) => [uniqueIndex('employees_company_email_uq').on(t.companyId, t.email)],
@@ -476,4 +479,25 @@ export const attendanceRecords = pgTable(
       sql`${t.clockOutAt} is null or ${t.clockOutAt} >= ${t.clockInAt}`,
     ),
   ],
+);
+
+// Denetim kaydı (KVKK). Yalnızca eklenir; güncelleme ve silme veritabanı tetikleyicisiyle engellenir.
+// actorEmail ve actorRole kayıt anındaki değerdir; kullanıcı silinse de iz kalır.
+export const auditLogs = pgTable(
+  'audit_logs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+    actorUserId: uuid('actor_user_id'),
+    actorEmail: text('actor_email').notNull(),
+    actorRole: text('actor_role').notNull(),
+    action: text('action').notNull(),
+    entityType: text('entity_type').notNull(),
+    entityId: text('entity_id'),
+    ip: text('ip'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('audit_logs_company_created_idx').on(t.companyId, t.createdAt)],
 );

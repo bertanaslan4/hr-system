@@ -5,6 +5,7 @@ import { memoryStorage } from 'multer';
 import type { UploadedFileLike } from '../documents/documents.service.js';
 import { MAX_PHOTO_BYTES } from '../employees/employee-photos.service.js';
 import { z } from 'zod';
+import { Audit } from '../audit/audit.decorator.js';
 import { Roles } from '../auth/auth.guard.js';
 import { type Actor, CurrentActor, parseOrBadRequest } from '../common/actor.js';
 import { assignAssetSchema, createAssetSchema, returnAssetSchema } from './assets.dto.js';
@@ -29,6 +30,7 @@ export class AssetsController {
 
   @Post()
   @Roles('hr')
+  @Audit({ action: 'asset.create', entityType: 'asset' })
   create(@CurrentActor() actor: Actor, @Body() body: unknown) {
     return this.assets.create(actor, parseOrBadRequest(createAssetSchema, body));
   }
@@ -49,6 +51,7 @@ export class AssetsController {
 
   @Post(':id/assign')
   @Roles('hr')
+  @Audit({ action: 'asset.assign', entityType: 'asset', idParam: 'id' })
   assign(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
     return this.assets.assign(actor, parseOrBadRequest(z.uuid(), id), parseOrBadRequest(assignAssetSchema, body));
   }
@@ -56,6 +59,7 @@ export class AssetsController {
   @Post(':id/return')
   @HttpCode(200)
   @Roles('hr')
+  @Audit({ action: 'asset.return', entityType: 'asset', idParam: 'id' })
   returnAsset(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
     return this.assets.returnAsset(actor, parseOrBadRequest(z.uuid(), id), parseOrBadRequest(returnAssetSchema, body ?? {}));
   }

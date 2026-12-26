@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 @Injectable()
 export class AppService {
   getHello(): string {
-    return 'Saha İK API';
+    return 'b-HR API';
   }
 
   health(): { status: string; time: string } {

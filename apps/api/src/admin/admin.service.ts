@@ -7,7 +7,7 @@ import type { CreatePlanInput, UpdateCompanyInput, UpdatePlanInput } from './adm
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// Süper admin şirketleri: platform kaydı (Saha İK Platform) listelenmez.
+// Süper admin şirketleri: platform kaydı (b-HR Platform) listelenmez.
 const notPlatformCompany = sql`not exists (select 1 from ${users} where ${users.companyId} = ${companies.id} and ${users.role} = 'platform_admin')`;
 
 function isUniqueViolation(err: unknown): boolean {

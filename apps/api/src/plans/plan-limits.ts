@@ -22,7 +22,7 @@ export async function assertPlanCapacity(db: Executor, companyId: string) {
     .where(and(eq(employees.companyId, companyId), eq(employees.status, 'active')));
   if (Number(active?.total ?? 0) >= row.max) {
     throw new UnprocessableEntityException(
-      `Paket çalışan limitine ulaşıldı (${row.max}). Paketinizi yükseltmek için Saha İK ile iletişime geçin.`,
+      `Paket çalışan limitine ulaşıldı (${row.max}). Paketinizi yükseltmek için b-HR ile iletişime geçin.`,
     );
   }
 }

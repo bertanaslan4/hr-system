@@ -65,7 +65,7 @@ export class AuthGuard implements CanActivate {
         .where(eq(companies.id, user.companyId))
         .limit(1);
       if (company?.status === 'suspended') {
-        throw new ForbiddenException('Şirket hesabınız askıya alınmış. Lütfen Saha İK ile iletişime geçin.');
+        throw new ForbiddenException('Şirket hesabınız askıya alınmış. Lütfen b-HR ile iletişime geçin.');
       }
     }
 

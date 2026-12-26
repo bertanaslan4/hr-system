@@ -15,8 +15,8 @@ describe('AppController', () => {
   });
 
   describe('root', () => {
-    it('should return the Saha İK API greeting', () => {
-      expect(appController.getHello()).toBe('Saha İK API');
+    it('should return the b-HR API greeting', () => {
+      expect(appController.getHello()).toBe('b-HR API');
     });
   });
 });

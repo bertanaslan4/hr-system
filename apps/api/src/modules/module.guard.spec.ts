@@ -2,6 +2,7 @@ import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Actor } from '../common/actor.js';
+import { DatabaseService } from '../db/database.service.js';
 import { enabledModules } from './company-modules.js';
 import { ModuleGuard } from './module.guard.js';
 
@@ -32,12 +33,13 @@ function actor(overrides: Partial<Actor> = {}): Actor {
 describe('ModuleGuard', () => {
   let reflector: Reflector;
   let guard: ModuleGuard;
-  const database = { db: {} } as never;
+  const db = {};
+  const database = { db } as unknown as DatabaseService;
 
   beforeEach(() => {
     vi.mocked(enabledModules).mockReset();
     reflector = new Reflector();
-    guard = new ModuleGuard(reflector, database as never);
+    guard = new ModuleGuard(reflector, database);
   });
 
   function requireModule(key: string | undefined) {
@@ -63,7 +65,7 @@ describe('ModuleGuard', () => {
     vi.mocked(enabledModules).mockResolvedValue(new Set(['employees', 'shifts']) as never);
 
     await expect(guard.canActivate(contextWith(actor()))).resolves.toBe(true);
-    expect(enabledModules).toHaveBeenCalledWith(database.db, COMPANY_ID);
+    expect(enabledModules).toHaveBeenCalledWith(db, COMPANY_ID);
   });
 
   it('rejects with 403 when the module is disabled for the company', async () => {
@@ -81,6 +83,6 @@ describe('ModuleGuard', () => {
     await expect(guard.canActivate(contextWith(actor({ companyId: otherCompany })))).rejects.toBeInstanceOf(
       ForbiddenException,
     );
-    expect(enabledModules).toHaveBeenCalledWith(database.db, otherCompany);
+    expect(enabledModules).toHaveBeenCalledWith(db, otherCompany);
   });
 });

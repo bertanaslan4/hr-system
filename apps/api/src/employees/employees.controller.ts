@@ -1,8 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Patch, Post, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { Audit } from '../audit/audit.decorator.js';
 import { Roles } from '../auth/auth.guard.js';
 import { type Actor, CurrentActor, parseOrBadRequest } from '../common/actor.js';
+import { csvDocument } from '../common/csv.js';
 import {
   createEmployeeSchema,
   offboardEmployeeSchema,
@@ -19,6 +21,29 @@ export class EmployeesController {
   @Roles('employee', 'hr', 'boss')
   list(@CurrentActor() actor: Actor) {
     return this.employees.list(actor);
+  }
+
+  // Tüm çalışanlar (eski çalışanlar dahil) CSV olarak. Kişisel veri olduğu için denetim kaydına yazılır.
+  @Get('export.csv')
+  @Roles('hr')
+  @Header('Cache-Control', 'no-store')
+  @Audit({ action: 'employee.export', entityType: 'employee' })
+  async exportCsv(@CurrentActor() actor: Actor, @Res({ passthrough: true }) res: Response) {
+    const rows = await this.employees.list(actor);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="calisanlar.csv"');
+    return csvDocument(
+      ['Ad Soyad', 'E-posta', 'Unvan', 'Calisma tipi', 'Durum', 'Ise giris', 'Isten cikis'],
+      rows.map((r) => [
+        r.fullName,
+        r.email,
+        r.title,
+        r.workType,
+        r.status,
+        r.hiredAt,
+        r.terminatedAt ? new Date(r.terminatedAt).toISOString().slice(0, 10) : '',
+      ]),
+    );
   }
 
   @Post()

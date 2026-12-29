@@ -10,6 +10,7 @@ import { EmployeeForm } from '../../components/employee-form';
 import { Modal } from '../../components/modal';
 import { clearSession } from '../../lib/session';
 import { employeePhotoPath, initials } from '../../lib/photos';
+import { downloadEmployeesCsv } from '../../lib/exports';
 import {
   employeeStatusLabels,
   formatHireDate,
@@ -35,6 +36,20 @@ export default function EmployeesPage() {
   const [tab, setTab] = useState<'active' | 'former'>('active');
 
   const token = session?.accessToken;
+
+  async function exportCsv() {
+    if (!token) return;
+    try {
+      await downloadEmployeesCsv(token);
+    } catch (err) {
+      if (isUnauthorized(err)) {
+        clearSession();
+        router.replace('/login');
+        return;
+      }
+      setNotice({ type: 'warning', text: errorMessage(err, 'CSV indirilemedi.') });
+    }
+  }
   const role = session?.user.role;
   const isHr = role === 'hr';
 
@@ -95,6 +110,11 @@ export default function EmployeesPage() {
           <span className="small text-body-secondary">
             {role === 'employee' ? 'Kendiniz ve doğrudan ekibiniz' : 'Şirketteki tüm çalışanlar'}
           </span>
+          {isHr && (
+            <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => void exportCsv()}>
+              <i className="fa-solid fa-file-csv me-1" aria-hidden="true" /> CSV indir
+            </button>
+          )}
           {isHr && (
             <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowForm(true)}>
               <i className="fa-solid fa-user-plus me-1" aria-hidden="true" /> Çalışan ekle

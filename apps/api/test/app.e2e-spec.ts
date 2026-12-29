@@ -129,6 +129,99 @@ describe('b-HR API (e2e)', () => {
     });
   });
 
+  describe('CSV exports (HR)', () => {
+    it('exports employees as Excel-friendly CSV with a BOM', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/employees/export.csv')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(res.headers['content-type']).toContain('text/csv');
+      expect(res.text.startsWith('\uFEFF"Ad Soyad"')).toBe(true);
+      expect(res.text).toContain('"Ayşe Yılmaz"');
+    });
+
+    it('exports leave requests as CSV', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/leave-requests/export.csv')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(res.headers['content-type']).toContain('text/csv');
+      expect(res.text).toContain('"Izin turu"');
+    });
+
+    it('denies employee accounts the export', async () => {
+      const emp = await sql<{ email: string }[]>`SELECT email FROM users WHERE role = 'employee' LIMIT 1`;
+      const login = await request(app.getHttpServer()).post('/auth/login').send({ email: emp[0]!.email, password: HR.password }).expect(200);
+      await request(app.getHttpServer())
+        .get('/employees/export.csv')
+        .set('Authorization', `Bearer ${login.body.accessToken}`)
+        .expect(403);
+    });
+  });
+
+  describe('company user management (HR)', () => {
+    const boss = `e2e-boss-${Date.now()}@ornek.test`;
+    let createdId: string;
+
+    it('HR lists the company accounts without platform admins', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/company-users')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(res.body.some((u: { email: string }) => u.email === HR.email)).toBe(true);
+      expect(res.body.every((u: { role: string }) => u.role !== 'platform_admin')).toBe(true);
+    });
+
+    it('HR creates a boss account that must change its password', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/company-users')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ email: boss, password: 'baslangic-12345', role: 'boss' })
+        .expect(201);
+      expect(res.body).toMatchObject({ email: boss, role: 'boss', isActive: true });
+      createdId = res.body.id;
+
+      const login = await request(app.getHttpServer()).post('/auth/login').send({ email: boss, password: 'baslangic-12345' }).expect(200);
+      expect(login.body.user.mustChangePassword).toBe(true);
+    });
+
+    it('rejects creating a platform admin or an employee-role account', async () => {
+      await request(app.getHttpServer())
+        .post('/company-users')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ email: `x-${Date.now()}@ornek.test`, password: 'baslangic-12345', role: 'platform_admin' })
+        .expect(400);
+    });
+
+    it('HR cannot deactivate their own account', async () => {
+      const me = await sql<{ id: string }[]>`SELECT id FROM users WHERE email = ${HR.email} LIMIT 1`;
+      await request(app.getHttpServer())
+        .patch(`/company-users/${me[0]!.id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ isActive: false })
+        .expect(400);
+    });
+
+    it('HR deactivates the boss account and the login stops working', async () => {
+      await request(app.getHttpServer())
+        .patch(`/company-users/${createdId}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ isActive: false })
+        .expect(200);
+
+      await request(app.getHttpServer()).post('/auth/login').send({ email: boss, password: 'baslangic-12345' }).expect(401);
+    });
+
+    it('employee accounts cannot use company user management', async () => {
+      const emp = await sql<{ email: string }[]>`SELECT email FROM users WHERE role = 'employee' LIMIT 1`;
+      const login = await request(app.getHttpServer()).post('/auth/login').send({ email: emp[0]!.email, password: HR.password }).expect(200);
+      await request(app.getHttpServer())
+        .get('/company-users')
+        .set('Authorization', `Bearer ${login.body.accessToken}`)
+        .expect(403);
+    });
+  });
+
   it('audit log rows cannot be modified', async () => {
     await sql`
       INSERT INTO audit_logs (company_id, actor_email, actor_role, action, entity_type)

@@ -8,6 +8,7 @@ import { LeaveRequestForm } from '../../components/leave-request-form';
 import { LeaveBalanceSummary } from '../../components/leave-balance-summary';
 import { statusLabels, type LeaveStatus } from '../../lib/leave';
 import { useLeaveRequests } from '../../lib/use-leave-requests';
+import { downloadLeaveRequestsCsv } from '../../lib/exports';
 import { useRequireSession, useSignOut } from '../../lib/use-session';
 
 type Filter = 'all' | LeaveStatus;
@@ -33,13 +34,18 @@ export default function LeavePage() {
 
   return (
     <AppShell role={session.user.role} active="leave" breadcrumb="İzin ve onay" onLogout={signOut}>
-      {session.user.employeeId && session.user.role !== 'boss' && !showForm && (
-        <div className="d-flex justify-content-end mb-3">
+      <div className="d-flex justify-content-end gap-2 mb-3">
+        {session.user.role === 'hr' && (
+          <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => void downloadLeaveRequestsCsv(session.accessToken).catch(() => undefined)}>
+            <i className="fa-solid fa-file-csv me-1" aria-hidden="true" /> CSV indir
+          </button>
+        )}
+        {session.user.employeeId && session.user.role !== 'boss' && !showForm && (
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowForm(true)}>
             <i className="fa-solid fa-plus me-1" aria-hidden="true" /> Yeni izin talebi
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       <Modal open={showForm} title="Yeni izin talebi" onClose={() => setShowForm(false)}>
       {showForm && session.accessToken && (

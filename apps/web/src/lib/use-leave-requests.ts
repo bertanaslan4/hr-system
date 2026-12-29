@@ -7,7 +7,8 @@ import { approveLeaveRequest, cancelLeaveRequest, listLeaveRequests, rejectLeave
 import { clearSession, type Session } from './session';
 
 // İzin talepleri: yükleme, yenileme ve onay/red. Oturum süresi dolarsa giriş ekranına döner.
-export function useLeaveRequests(session: Session | null) {
+// active=false iken istek atılmaz (örn. izin modülü şirkette kapalıyken).
+export function useLeaveRequests(session: Session | null, active = true) {
   const router = useRouter();
   const [requests, setRequests] = useState<LeaveRequest[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -22,7 +23,7 @@ export function useLeaveRequests(session: Session | null) {
   }, [router]);
 
   const reload = useCallback(async () => {
-    if (!token) return;
+    if (!token || !active) return;
     setLoadError(null);
     try {
       setRequests(await listLeaveRequests(token));
@@ -30,7 +31,7 @@ export function useLeaveRequests(session: Session | null) {
       if (isUnauthorized(err)) return expire();
       setLoadError(errorMessage(err, 'Talepler yüklenemedi.'));
     }
-  }, [token, expire]);
+  }, [token, expire, active]);
 
   useEffect(() => {
     void reload();

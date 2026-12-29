@@ -35,6 +35,16 @@ export class WorkLocationsService {
     return updated;
   }
 
+  // Konumu siler; bu konuma atanmış çalışanların ataması (FK set null ile) kaldırılır.
+  async remove(actor: Actor, id: string) {
+    const [deleted] = await this.database.db
+      .delete(workLocations)
+      .where(and(eq(workLocations.id, id), eq(workLocations.companyId, actor.companyId)))
+      .returning({ id: workLocations.id, name: workLocations.name });
+    if (!deleted) throw new NotFoundException('Konum bulunamadı');
+    return deleted;
+  }
+
   // Çalışanı konuma atar; null verilirse atama kaldırılır (konum doğrulaması uygulanmaz).
   async assign(actor: Actor, employeeId: string, workLocationId: string | null) {
     if (workLocationId) {

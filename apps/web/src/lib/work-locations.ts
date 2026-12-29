@@ -20,6 +20,9 @@ export const createWorkLocation = (token: string, body: NewWorkLocation) =>
 export const updateWorkLocation = (token: string, id: string, body: Partial<NewWorkLocation>) =>
   apiRequest<WorkLocation>(`/work-locations/${id}`, { token, method: 'PATCH', body });
 
+export const deleteWorkLocation = (token: string, id: string) =>
+  apiRequest<{ id: string; name: string }>(`/work-locations/${id}`, { token, method: 'DELETE' });
+
 export const assignWorkLocation = (token: string, employeeId: string, workLocationId: string | null) =>
   apiRequest<{ id: string; workLocationId: string | null }>(`/employees/${employeeId}/work-location`, {
     token,

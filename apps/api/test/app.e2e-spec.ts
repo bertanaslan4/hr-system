@@ -292,6 +292,13 @@ describe('b-HR API (e2e)', () => {
         .send({ latitude: 41.0085, longitude: 28.9786 })
         .expect(201);
     });
+
+    it('HR deletes the location: the employee is unassigned, and a second delete is 404', async () => {
+      await request(app.getHttpServer()).delete(`/work-locations/${locationId}`).set('Authorization', `Bearer ${token}`).expect(200);
+      await request(app.getHttpServer()).delete(`/work-locations/${locationId}`).set('Authorization', `Bearer ${token}`).expect(404);
+      const rows = await sql<{ work_location_id: string | null }[]>`SELECT work_location_id FROM employees WHERE id = ${employeeId}`;
+      expect(rows[0]!.work_location_id).toBeNull();
+    });
   });
 
   describe('CSV exports (HR)', () => {

@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import { AppShell } from '../../components/app-shell';
+import { errorMessage, isUnauthorized } from '../../lib/use-session';
+import { clearSession } from '../../lib/session';
 import { Modal } from '../../components/modal';
 import { LeaveTable } from '../../components/leave-table';
 import { LeaveRequestForm } from '../../components/leave-request-form';
@@ -26,8 +28,24 @@ export default function LeavePage() {
   const { requests, loadError, busyId, actionError, reload, decide, cancel } = useLeaveRequests(session);
   const [filter, setFilter] = useState<Filter>('pending');
   const [showForm, setShowForm] = useState(false);
+  const [csvError, setCsvError] = useState('');
 
   if (!session) return null;
+
+  async function exportCsv() {
+    if (!session?.accessToken) return;
+    setCsvError('');
+    try {
+      await downloadLeaveRequestsCsv(session.accessToken);
+    } catch (err) {
+      if (isUnauthorized(err)) {
+        clearSession();
+        window.location.assign('/login');
+        return;
+      }
+      setCsvError(errorMessage(err, 'CSV indirilemedi. Lütfen tekrar deneyin.'));
+    }
+  }
 
   const all = requests ?? [];
   const visible = filter === 'all' ? all : all.filter((r) => r.status === filter);
@@ -36,7 +54,7 @@ export default function LeavePage() {
     <AppShell role={session.user.role} active="leave" breadcrumb="İzin ve onay" onLogout={signOut}>
       <div className="d-flex justify-content-end gap-2 mb-3">
         {session.user.role === 'hr' && (
-          <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => void downloadLeaveRequestsCsv(session.accessToken).catch(() => undefined)}>
+          <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => void exportCsv()}>
             <i className="fa-solid fa-file-csv me-1" aria-hidden="true" /> CSV indir
           </button>
         )}
@@ -62,9 +80,9 @@ export default function LeavePage() {
 
       {session.accessToken && session.user.employeeId && <LeaveBalanceSummary token={session.accessToken} />}
 
-      {actionError && (
+      {(actionError || csvError) && (
         <div className="alert alert-danger py-2" role="alert">
-          {actionError}
+          {actionError || csvError}
         </div>
       )}
 
@@ -89,7 +107,7 @@ export default function LeavePage() {
           </div>
         </div>
         <div className="card-body pt-2 pb-0">
-          <p className="small text-body-secondary mb-0">Yalnızca doğrudan yöneticiler kendi ekibinin bekleyen taleplerini onaylayabilir.</p>
+          <p className="small text-body-secondary mb-0">Yöneticiler ekibinin bekleyen taleplerini onaylar; onaylanan talepler İK'nın son onayına geçer.</p>
         </div>
         {loadError && (
           <div className="card-body d-flex align-items-center justify-content-between gap-3">

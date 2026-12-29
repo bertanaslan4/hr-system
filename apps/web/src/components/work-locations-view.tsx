@@ -7,6 +7,7 @@ import { clearSession } from '../lib/session';
 import {
   assignWorkLocation,
   createWorkLocation,
+  deleteWorkLocation,
   listWorkLocations,
   type NewWorkLocation,
   type WorkLocation,
@@ -73,6 +74,14 @@ export function WorkLocationsView() {
     }
   }
 
+  function removeLocation(id: string, name: string) {
+    if (!token) return;
+    const assigned = employees?.filter((e) => e.workLocationId === id).length ?? 0;
+    const note = assigned > 0 ? `\n\nBu konuma atanmış ${assigned} çalışanın ataması kaldırılacak; bu çalışanlar konum kontrolü olmadan giriş-çıkış yapabilir.` : '';
+    if (!window.confirm(`"${name}" konumu silinsin mi?${note}`)) return;
+    void run(() => deleteWorkLocation(token, id), `"${name}" silindi.`, 'Konum silinemedi.');
+  }
+
   const nameOf = (id: string | null) => locations?.find((l) => l.id === id)?.name ?? 'Atanmamış';
 
   return (
@@ -95,16 +104,22 @@ export function WorkLocationsView() {
                   <th>Ad</th>
                   <th>Enlem, boylam</th>
                   <th>Yarıçap</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
-                {locations === null && <tr><td colSpan={3} className="text-body-secondary">Yükleniyor…</td></tr>}
-                {locations?.length === 0 && <tr><td colSpan={3} className="text-body-secondary">Henüz konum tanımlanmadı.</td></tr>}
+                {locations === null && <tr><td colSpan={4} className="text-body-secondary">Yükleniyor…</td></tr>}
+                {locations?.length === 0 && <tr><td colSpan={4} className="text-body-secondary">Henüz konum tanımlanmadı.</td></tr>}
                 {locations?.map((l) => (
                   <tr key={l.id}>
                     <td>{l.name}</td>
                     <td className="small">{l.latitude.toFixed(5)}, {l.longitude.toFixed(5)}</td>
                     <td>{l.radiusMeters} m</td>
+                    <td className="text-end">
+                      <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => removeLocation(l.id, l.name)} disabled={busy}>
+                        Sil
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { Audit } from '../audit/audit.decorator.js';
 import { Roles } from '../auth/auth.guard.js';
@@ -33,6 +33,13 @@ export class WorkLocationsController {
   @Audit({ action: 'work_location.update', entityType: 'work_location', idParam: 'id' })
   update(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
     return this.locations.update(actor, parseOrBadRequest(z.uuid(), id), parseOrBadRequest(updateWorkLocationSchema, body));
+  }
+
+  @Delete('work-locations/:id')
+  @HttpCode(200)
+  @Audit({ action: 'work_location.delete', entityType: 'work_location', idParam: 'id' })
+  remove(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    return this.locations.remove(actor, parseOrBadRequest(z.uuid(), id));
   }
 
   @Patch('employees/:id/work-location')

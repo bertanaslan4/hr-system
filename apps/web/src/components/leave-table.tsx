@@ -4,6 +4,7 @@ import { formatRange, statusLabels, type LeaveRequest } from '../lib/leave';
 
 const statusBadge: Record<LeaveRequest['status'], string> = {
   pending: 'bg-warning-subtle text-warning',
+  manager_approved: 'bg-info-subtle text-info',
   approved: 'bg-success-subtle text-success',
   rejected: 'bg-danger-subtle text-danger',
   cancelled: 'bg-secondary-subtle text-secondary',

@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, sql, sum } from 'drizzle-orm';
+import { and, eq, inArray, sql, sum } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
 import { employees, leaveBalances, leaveRequests, leaveTypes } from '../db/schema.js';
 import type { UpsertBalanceInput } from './leave-balances.dto.js';
@@ -27,7 +27,7 @@ export class LeaveBalancesService {
     const pending = await this.db
       .select({ leaveTypeId: leaveRequests.leaveTypeId, total: sum(leaveRequests.days) })
       .from(leaveRequests)
-      .where(and(eq(leaveRequests.employeeId, employeeId), eq(leaveRequests.status, 'pending')))
+      .where(and(eq(leaveRequests.employeeId, employeeId), inArray(leaveRequests.status, ['pending', 'manager_approved'])))
       .groupBy(leaveRequests.leaveTypeId);
 
     return types.map((t) => {

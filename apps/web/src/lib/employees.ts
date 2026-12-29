@@ -14,6 +14,7 @@ export type Employee = {
   hiredAt: string; // YYYY-MM-DD
   managerId: string | null;
   managerName: string | null;
+  workLocationId: string | null;
   hasAccount: boolean;
   hasPhoto: boolean;
   terminatedAt: string | null; // YYYY-MM-DD, yalnızca eski çalışanlarda dolu

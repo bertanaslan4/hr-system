@@ -28,6 +28,7 @@ export type NavKey =
   | 'balances'
   | 'holidays'
   | 'company-users'
+  | 'work-locations'
   | 'admin';
 
 const navItems: {
@@ -52,6 +53,7 @@ const navItems: {
   { key: 'holidays', href: '/holidays', label: 'Resmi tatiller', icon: 'fa-umbrella-beach', hrOnly: true, module: 'holidays' },
   { key: 'audit', href: '/audit-logs', label: 'Denetim kaydı', icon: 'fa-clipboard-list', hrOnly: true, module: 'audit' },
   { key: 'company-users', href: '/company-users', label: 'Kullanıcılar', icon: 'fa-user-gear', hrOnly: true },
+  { key: 'work-locations', href: '/work-locations', label: 'Konumlar', icon: 'fa-location-dot', hrOnly: true, module: 'attendance' },
   { key: 'admin', href: '/admin', label: 'Süper admin', icon: 'fa-shield-halved', platformOnly: true },
 ];
 

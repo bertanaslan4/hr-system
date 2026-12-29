@@ -6,7 +6,7 @@ import { approvedDaysByMonth, monthLabels, statusCounts } from '../lib/leave-sta
 import type { LeaveRequest } from '../lib/leave';
 
 const colors = { pending: '#f59e0b', approved: '#22c55e', rejected: '#ef4444', cancelled: '#94a3b8', primary: '#4f46e5' };
-const statusColor: Record<string, string> = { pending: colors.pending, approved: colors.approved, rejected: colors.rejected, cancelled: colors.cancelled };
+const statusColor: Record<string, string> = { pending: colors.pending, manager_approved: colors.pending, approved: colors.approved, rejected: colors.rejected, cancelled: colors.cancelled };
 
 // Overview'daki iki grafik: durum dağılımı (halka) ve aylık onaylı izin günleri (çubuk).
 export function LeaveCharts({ requests, year }: { requests: LeaveRequest[]; year: string }) {

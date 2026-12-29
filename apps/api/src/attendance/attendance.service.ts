@@ -8,7 +8,8 @@ import {
 import { and, asc, between, eq, isNull, desc } from 'drizzle-orm';
 import { requireEmployee, type Actor } from '../common/actor.js';
 import { DatabaseService } from '../db/database.service.js';
-import { attendanceRecords, employees, shiftAssignments, shiftTemplates } from '../db/schema.js';
+import { attendanceRecords, employees, leaveRequests, shiftAssignments, shiftTemplates, workLocations } from '../db/schema.js';
+import { distanceMeters } from './geo.js';
 import { istanbulToday } from '../leave/leave.service.js';
 import {
   dayMetrics,
@@ -58,6 +59,7 @@ export class AttendanceService {
   async clockIn(actor: Actor, input: ClockInput) {
     const { employeeId } = requireEmployee(actor);
     await this.assertActiveEmployee(actor.companyId, employeeId);
+    await this.assertWithinWorkLocation(actor.companyId, employeeId, input);
 
     const date = istanbulToday();
     const [todayRecord] = await this.db
@@ -96,6 +98,7 @@ export class AttendanceService {
   async clockOut(actor: Actor, input: ClockInput) {
     const { employeeId } = requireEmployee(actor);
     await this.assertActiveEmployee(actor.companyId, employeeId);
+    await this.assertWithinWorkLocation(actor.companyId, employeeId, input);
 
     const open = await this.findOpenRecord(employeeId);
     if (!open) throw new ConflictException('Açık giriş kaydı bulunamadı');
@@ -148,6 +151,24 @@ export class AttendanceService {
   }
 
   // Aylık puantaj özeti: çalışan başına çalışılan süre, geç kalma, erken çıkış, fazla mesai ve eksik gün.
+  // Bordro için: ay içinde BAŞLAYAN onaylı izin günleri (çalışan başına). Ay sınırını aşan izinler başlangıç ayına yazılır.
+  async approvedLeaveDaysByEmployee(companyId: string, month: string): Promise<Map<string, number>> {
+    const { from, to } = monthRange(month);
+    const rows = await this.database.db
+      .select({ employeeId: leaveRequests.employeeId, days: leaveRequests.days })
+      .from(leaveRequests)
+      .where(
+        and(
+          eq(leaveRequests.companyId, companyId),
+          eq(leaveRequests.status, 'approved'),
+          between(leaveRequests.startDate, from, to),
+        ),
+      );
+    const totals = new Map<string, number>();
+    for (const r of rows) totals.set(r.employeeId, (totals.get(r.employeeId) ?? 0) + r.days);
+    return totals;
+  }
+
   async puantaj(actor: Actor, month: string) {
     const { from, to } = monthRange(month);
     const today = istanbulToday();
@@ -282,6 +303,36 @@ export class AttendanceService {
       .where(eq(attendanceRecords.id, id))
       .returning();
     return updated;
+  }
+
+  // Çalışana konum atanmışsa giriş/çıkış yalnızca o konumun yarıçapı içinden yapılabilir.
+  // Konum atanmamış çalışanlar için kontrol yapılmaz.
+  private async assertWithinWorkLocation(companyId: string, employeeId: string, input: ClockInput) {
+    const [location] = await this.db
+      .select({
+        name: workLocations.name,
+        latitude: workLocations.latitude,
+        longitude: workLocations.longitude,
+        radiusMeters: workLocations.radiusMeters,
+      })
+      .from(employees)
+      .innerJoin(workLocations, eq(workLocations.id, employees.workLocationId))
+      .where(and(eq(employees.id, employeeId), eq(employees.companyId, companyId)))
+      .limit(1);
+    if (!location) return;
+
+    if (input.latitude === undefined || input.longitude === undefined) {
+      throw new BadRequestException('Konum bilgisi gerekli: konumunuzu paylaşıp tekrar deneyin');
+    }
+    const distance = distanceMeters(
+      { latitude: input.latitude, longitude: input.longitude },
+      { latitude: location.latitude, longitude: location.longitude },
+    );
+    if (distance > location.radiusMeters) {
+      throw new ForbiddenException(
+        `"${location.name}" konumunun dışındasınız (yaklaşık ${Math.round(distance)} m). İzin verilen mesafe: ${location.radiusMeters} m.`,
+      );
+    }
   }
 
   private async assertActiveEmployee(companyId: string, employeeId: string) {

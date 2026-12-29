@@ -42,7 +42,8 @@ export default function OverviewPage() {
 
   const list = requests ?? [];
   const today = localTodayIso();
-  const pendingCount = list.filter((r) => r.status === 'pending').length;
+  // İK için bekleyen onay: yöneticisi onaylamış (İK onayını bekleyen) ve henüz karar verilmemiş talepler.
+  const pendingCount = list.filter((r) => r.status === 'pending' || r.status === 'manager_approved').length;
   const onLeaveToday = list.filter(
     (r) => r.status === 'approved' && r.startDate <= today && today <= r.endDate,
   ).length;

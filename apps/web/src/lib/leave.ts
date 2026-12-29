@@ -1,6 +1,6 @@
 import { apiRequest } from './api';
 
-export type LeaveStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+export type LeaveStatus = 'pending' | 'manager_approved' | 'approved' | 'rejected' | 'cancelled';
 
 // API'nin GET /leave-requests yanıtındaki bir satır (görünürlük kuralları API'de uygulanır).
 export type LeaveRequest = {
@@ -38,7 +38,8 @@ export function cancelLeaveRequest(token: string, id: string): Promise<unknown> 
 }
 
 export const statusLabels: Record<LeaveStatus, string> = {
-  pending: 'Bekliyor',
+  pending: 'Yönetici onayında',
+  manager_approved: 'İK onayında',
   approved: 'Onaylandı',
   rejected: 'Reddedildi',
   cancelled: 'İptal edildi',

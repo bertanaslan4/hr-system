@@ -58,13 +58,13 @@ export class LeaveController {
   @Patch(':id/approve')
   @Roles('employee', 'hr')
   approve(@CurrentActor() actor: Actor, @Param('id') id: string) {
-    return this.leave.approve(requireEmployee(actor), parseOrBadRequest(leaveRequestIdSchema, id));
+    return this.leave.approve(actor, parseOrBadRequest(leaveRequestIdSchema, id));
   }
 
   @Patch(':id/reject')
   @Roles('employee', 'hr')
   reject(@CurrentActor() actor: Actor, @Param('id') id: string) {
-    return this.leave.reject(requireEmployee(actor), parseOrBadRequest(leaveRequestIdSchema, id));
+    return this.leave.reject(actor, parseOrBadRequest(leaveRequestIdSchema, id));
   }
 
   @Patch(':id/cancel')

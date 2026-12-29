@@ -13,7 +13,7 @@ export const createLeaveRequestSchema = z
   });
 
 export const listLeaveRequestsQuerySchema = z.object({
-  status: z.enum(['pending', 'approved', 'rejected', 'cancelled']).optional(),
+  status: z.enum(['pending', 'manager_approved', 'approved', 'rejected', 'cancelled']).optional(),
 });
 
 export const leaveRequestIdSchema = z.uuid();

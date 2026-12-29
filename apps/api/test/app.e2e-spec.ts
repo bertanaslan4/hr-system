@@ -129,6 +129,171 @@ describe('b-HR API (e2e)', () => {
     });
   });
 
+  describe('leave approval chain (manager, then HR)', () => {
+    const EMP = { email: 'mehmet.demir@ornek.test', password: '12345678' };
+    const MGR = { email: 'ayse.yilmaz@ornek.test', password: '12345678' };
+    // Test talepleri 2080 yılında, hafta içi pazartesilerde açılır; afterAll bu satırları temizler.
+    const TEST_YEAR = 2080;
+    let empToken: string;
+    let mgrToken: string;
+    let hrToken: string;
+    let leaveTypeId: string;
+    const week = (k: number) => new Date(Date.parse('2080-01-08') + k * 7 * 86_400_000).toISOString().slice(0, 10);
+
+    async function login(creds: { email: string; password: string }) {
+      const res = await request(app.getHttpServer()).post('/auth/login').send(creds).expect(200);
+      return res.body.accessToken as string;
+    }
+
+    async function statusOf(id: string): Promise<string> {
+      const rows = await sql<{ status: string }[]>`SELECT status FROM leave_requests WHERE id = ${id}`;
+      return rows[0]!.status;
+    }
+
+    async function usedDays(): Promise<number> {
+      const rows = await sql<{ used: number }[]>`
+        SELECT lb.used_days AS used FROM leave_balances lb JOIN employees e ON e.id = lb.employee_id
+        WHERE e.email = ${EMP.email} AND lb.year = ${TEST_YEAR} AND lb.leave_type_id = ${leaveTypeId}::uuid`;
+      return rows[0]!.used;
+    }
+
+    async function createRequest(k: number): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post('/leave-requests')
+        .set('Authorization', `Bearer ${empToken}`)
+        .send({ leaveTypeId, startDate: week(k), endDate: week(k) })
+        .expect(201);
+      return res.body.id as string;
+    }
+
+    beforeAll(async () => {
+      empToken = await login(EMP);
+      mgrToken = await login(MGR);
+      hrToken = await login(HR);
+      const types = await sql<{ id: string }[]>`SELECT id FROM leave_types WHERE name = 'Yıllık izin' LIMIT 1`;
+      leaveTypeId = types[0]!.id;
+      await sql`
+        INSERT INTO leave_balances (employee_id, leave_type_id, year, total_days, used_days)
+        SELECT e.id, ${leaveTypeId}::uuid, ${TEST_YEAR}, 1000, 0 FROM employees e
+        WHERE e.email = ${EMP.email}
+          AND NOT EXISTS (SELECT 1 FROM leave_balances b WHERE b.employee_id = e.id AND b.leave_type_id = ${leaveTypeId}::uuid AND b.year = ${TEST_YEAR})`;
+    });
+
+    afterAll(async () => {
+      // Yalnızca test veritabanında: bu testin açtığı 2080 yılı talepleri ve bakiyeleri silinir.
+      await sql`DELETE FROM leave_requests WHERE start_date >= '2080-01-01' AND start_date < '2081-01-01'`;
+      await sql`DELETE FROM leave_balances WHERE year = ${TEST_YEAR}`;
+    });
+
+    it('employee request waits for the manager; HR cannot skip the manager step', async () => {
+      const id = await createRequest(0);
+      expect(await statusOf(id)).toBe('pending');
+      await request(app.getHttpServer()).patch(`/leave-requests/${id}/approve`).set('Authorization', `Bearer ${hrToken}`).expect(403);
+    });
+
+    it('manager approval moves the request to manager_approved without using the balance', async () => {
+      const id = await createRequest(1);
+      const before = await usedDays();
+      await request(app.getHttpServer()).patch(`/leave-requests/${id}/approve`).set('Authorization', `Bearer ${mgrToken}`).expect(200);
+      expect(await statusOf(id)).toBe('manager_approved');
+      expect(await usedDays()).toBe(before);
+    });
+
+    it('the manager cannot give the final approval', async () => {
+      const id = await createRequest(2);
+      await request(app.getHttpServer()).patch(`/leave-requests/${id}/approve`).set('Authorization', `Bearer ${mgrToken}`).expect(200);
+      await request(app.getHttpServer()).patch(`/leave-requests/${id}/approve`).set('Authorization', `Bearer ${mgrToken}`).expect(403);
+    });
+
+    it('HR final approval makes it approved and deducts the balance', async () => {
+      const id = await createRequest(3);
+      await request(app.getHttpServer()).patch(`/leave-requests/${id}/approve`).set('Authorization', `Bearer ${mgrToken}`).expect(200);
+      const before = await usedDays();
+      await request(app.getHttpServer()).patch(`/leave-requests/${id}/approve`).set('Authorization', `Bearer ${hrToken}`).expect(200);
+      expect(await statusOf(id)).toBe('approved');
+      expect(await usedDays()).toBe(before + 1);
+    });
+
+    it('a manager rejection ends the request immediately', async () => {
+      const id = await createRequest(4);
+      await request(app.getHttpServer()).patch(`/leave-requests/${id}/reject`).set('Authorization', `Bearer ${mgrToken}`).expect(200);
+      expect(await statusOf(id)).toBe('rejected');
+      await request(app.getHttpServer()).patch(`/leave-requests/${id}/approve`).set('Authorization', `Bearer ${hrToken}`).expect(409);
+    });
+
+    it('the employee can cancel while waiting for HR', async () => {
+      const id = await createRequest(5);
+      await request(app.getHttpServer()).patch(`/leave-requests/${id}/approve`).set('Authorization', `Bearer ${mgrToken}`).expect(200);
+      await request(app.getHttpServer()).patch(`/leave-requests/${id}/cancel`).set('Authorization', `Bearer ${empToken}`).expect(200);
+      expect(await statusOf(id)).toBe('cancelled');
+    });
+  });
+
+  describe('geofence: work locations and clock-in distance', () => {
+    const EMP = { email: 'mehmet.demir@ornek.test', password: '12345678' };
+    const LOC_NAME = 'E2E Merkez';
+    let empToken: string;
+    let employeeId: string;
+    let locationId: string;
+
+    const today = () => sql`(now() AT TIME ZONE 'Europe/Istanbul')::date`;
+
+    beforeAll(async () => {
+      const res = await request(app.getHttpServer()).post('/auth/login').send(EMP).expect(200);
+      empToken = res.body.accessToken;
+      const rows = await sql<{ id: string }[]>`SELECT id FROM employees WHERE email = ${EMP.email} LIMIT 1`;
+      employeeId = rows[0]!.id;
+      await sql`DELETE FROM attendance_records WHERE employee_id = ${employeeId} AND work_date = ${today()}`;
+    });
+
+    afterAll(async () => {
+      // Yalnızca test veritabanında: çalışanın atamasını, bugünkü test kayıtlarını ve test konumunu temizle.
+      await sql`UPDATE employees SET work_location_id = NULL WHERE id = ${employeeId}`;
+      await sql`DELETE FROM attendance_records WHERE employee_id = ${employeeId} AND work_date = ${today()}`;
+      await sql`DELETE FROM work_locations WHERE name = ${LOC_NAME}`;
+    });
+
+    it('HR creates a work location and assigns the employee to it', async () => {
+      const created = await request(app.getHttpServer())
+        .post('/work-locations')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ name: LOC_NAME, latitude: 41.0082, longitude: 28.9784, radiusMeters: 150 })
+        .expect(201);
+      locationId = created.body.id;
+
+      await request(app.getHttpServer())
+        .patch(`/employees/${employeeId}/work-location`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ workLocationId: locationId })
+        .expect(200);
+    });
+
+    it('clock-in without a location is refused for an assigned employee', async () => {
+      await request(app.getHttpServer()).post('/attendance/clock-in').set('Authorization', `Bearer ${empToken}`).send({}).expect(400);
+    });
+
+    it('clock-in far from the location is refused', async () => {
+      await request(app.getHttpServer())
+        .post('/attendance/clock-in')
+        .set('Authorization', `Bearer ${empToken}`)
+        .send({ latitude: 39.9334, longitude: 32.8597 })
+        .expect(403);
+    });
+
+    it('clock-in inside the radius is accepted, and clock-out inside it too', async () => {
+      await request(app.getHttpServer())
+        .post('/attendance/clock-in')
+        .set('Authorization', `Bearer ${empToken}`)
+        .send({ latitude: 41.0085, longitude: 28.9786 })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post('/attendance/clock-out')
+        .set('Authorization', `Bearer ${empToken}`)
+        .send({ latitude: 41.0085, longitude: 28.9786 })
+        .expect(201);
+    });
+  });
+
   describe('CSV exports (HR)', () => {
     it('exports employees as Excel-friendly CSV with a BOM', async () => {
       const res = await request(app.getHttpServer())
@@ -147,6 +312,16 @@ describe('b-HR API (e2e)', () => {
         .expect(200);
       expect(res.headers['content-type']).toContain('text/csv');
       expect(res.text).toContain('"Izin turu"');
+    });
+
+    it('exports the payroll summary with approved leave days', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/attendance/payroll.csv')
+        .query({ month: '2026-12' })
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(res.headers['content-type']).toContain('text/csv');
+      expect(res.text).toContain('"Onaylı izin günü (başlangıç ayına göre)"');
     });
 
     it('denies employee accounts the export', async () => {

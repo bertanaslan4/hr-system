@@ -23,6 +23,8 @@ export const workTypeEnum = pgEnum('work_type', ['shift', 'office']);
 export const employeeStatusEnum = pgEnum('employee_status', ['active', 'inactive']);
 export const leaveStatusEnum = pgEnum('leave_status', [
   'pending',
+  // Yönetici onayladı, İK son onayı bekleniyor (bakiye henüz düşülmez).
+  'manager_approved',
   'approved',
   'rejected',
   'cancelled',
@@ -80,6 +82,23 @@ export const companyModules = pgTable(
   (t) => [primaryKey({ columns: [t.companyId, t.moduleKey] })],
 );
 
+// Çalışmanın yapıldığı saha/ofis. Atanmış çalışan giriş-çıkışını yalnızca bu yarıçap içinden yapabilir.
+export const workLocations = pgTable(
+  'work_locations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    latitude: doublePrecision('latitude').notNull(),
+    longitude: doublePrecision('longitude').notNull(),
+    radiusMeters: integer('radius_meters').notNull().default(150),
+    ...timestamps,
+  },
+  (t) => [index('work_locations_company_idx').on(t.companyId)],
+);
+
 export const employees = pgTable(
   'employees',
   {
@@ -90,6 +109,7 @@ export const employees = pgTable(
     managerId: uuid('manager_id').references((): AnyPgColumn => employees.id, {
       onDelete: 'set null',
     }),
+    workLocationId: uuid('work_location_id').references(() => workLocations.id, { onDelete: 'set null' }),
     fullName: text('full_name').notNull(),
     email: text('email').notNull(),
     title: text('title'),
@@ -191,6 +211,9 @@ export const leaveRequests = pgTable(
     reason: text('reason'),
     decidedBy: uuid('decided_by').references(() => employees.id, { onDelete: 'set null' }),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
+    // Çok aşamalı onayda yöneticinin kararı (son karar decidedBy/decidedAt alanındadır).
+    managerDecidedBy: uuid('manager_decided_by').references(() => employees.id, { onDelete: 'set null' }),
+    managerDecidedAt: timestamp('manager_decided_at', { withTimezone: true }),
     ...timestamps,
   },
   (t) => [

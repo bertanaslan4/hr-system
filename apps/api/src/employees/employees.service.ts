@@ -46,6 +46,7 @@ export class EmployeesService {
         title: employees.title,
         workType: employees.workType,
         status: employees.status,
+        workLocationId: employees.workLocationId,
         hiredAt: employees.hiredAt,
         terminatedAt: employees.terminatedAt,
         terminationReason: employees.terminationReason,

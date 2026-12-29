@@ -1,6 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, between, eq, lte, gte, or, sql } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
 import type { Actor } from '../common/actor.js';
 import { notifyEmployeeUsers } from '../notifications/notify.js';
 import { DatabaseService } from '../db/database.service.js';

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import type { Actor } from '../common/actor.js';
 import { DatabaseService } from '../db/database.service.js';
 import { auditLogs, users } from '../db/schema.js';

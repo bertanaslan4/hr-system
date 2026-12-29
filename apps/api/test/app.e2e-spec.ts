@@ -80,6 +80,55 @@ describe('b-HR API (e2e)', () => {
       .expect(403);
   });
 
+  describe('login audit events', () => {
+    const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' });
+
+    it('records a successful login in the audit log', async () => {
+      const before = await sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM audit_logs WHERE action = 'auth.login' AND actor_email = ${HR.email}`;
+
+      await request(app.getHttpServer()).post('/auth/login').send(HR).expect(200);
+
+      const after = await sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM audit_logs WHERE action = 'auth.login' AND actor_email = ${HR.email}`;
+      expect(after[0]!.n).toBe(before[0]!.n + 1);
+    });
+
+    it('records a failed login for a known account, without the password', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: HR.email, password: 'yanlis-parola-1' })
+        .expect(401);
+
+      const rows = await sql<{ action: string; actor_role: string; ip: string | null }[]>`
+        SELECT action, actor_role, ip FROM audit_logs
+        WHERE action = 'auth.login_failed' AND actor_email = ${HR.email}
+        ORDER BY created_at DESC LIMIT 1`;
+      expect(rows[0]).toMatchObject({ action: 'auth.login_failed', actor_role: 'hr' });
+    });
+
+    it('does not store unknown e-mail addresses (no company to attach them to)', async () => {
+      const unknown = 'bilinmeyen-kisi@ornek.test';
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: unknown, password: 'yanlis-parola-1' })
+        .expect(401);
+
+      const rows = await sql`SELECT 1 FROM audit_logs WHERE actor_email = ${unknown}`;
+      expect(rows.length).toBe(0);
+    });
+
+    it('HR can read login events through the audit endpoint', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/audit-logs')
+        .query({ from: today, to: today, action: 'auth.login' })
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      expect(res.body.some((r: { actorEmail: string }) => r.actorEmail === HR.email)).toBe(true);
+    });
+  });
+
   it('audit log rows cannot be modified', async () => {
     await sql`
       INSERT INTO audit_logs (company_id, actor_email, actor_role, action, entity_type)

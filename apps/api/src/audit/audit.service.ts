@@ -12,6 +12,17 @@ export type AuditEntry = {
   ip: string | null;
 };
 
+export type AnonymousAuditEntry = {
+  companyId: string;
+  actorUserId: string | null;
+  actorEmail: string;
+  actorRole: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  ip: string | null;
+};
+
 const MAX_ROWS = 500;
 
 @Injectable()
@@ -28,7 +39,7 @@ export class AuditService {
       .from(users)
       .where(eq(users.id, entry.actor.userId))
       .limit(1);
-    await this.db.insert(auditLogs).values({
+    await this.write({
       companyId: entry.actor.companyId,
       actorUserId: entry.actor.userId,
       actorEmail: user?.email ?? 'bilinmiyor',
@@ -38,6 +49,15 @@ export class AuditService {
       entityId: entry.entityId,
       ip: entry.ip,
     });
+  }
+
+  // Oturum açılmadan yapılan olaylar (ör. giriş) için: aktör bilgisi çağıran tarafından verilir.
+  async recordAnonymous(entry: AnonymousAuditEntry): Promise<void> {
+    await this.write(entry);
+  }
+
+  private async write(row: AnonymousAuditEntry): Promise<void> {
+    await this.db.insert(auditLogs).values(row);
   }
 
   // Yalnızca İK. Tarih aralığı İstanbul gününe göre; en fazla 500 kayıt, en yeni önce.

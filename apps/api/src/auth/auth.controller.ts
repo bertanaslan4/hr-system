@@ -1,6 +1,7 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, HttpException, HttpStatus, Post, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, HttpException, HttpStatus, Ip, Post, UnauthorizedException } from '@nestjs/common';
 import { z } from 'zod';
 import { CurrentActor, type Actor, parseOrBadRequest } from '../common/actor.js';
+import { AuditService } from '../audit/audit.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import { loginEvents, users } from '../db/schema.js';
 import { and, eq, sql } from 'drizzle-orm';
@@ -36,12 +37,15 @@ const getDummyHash = () => (dummyHash ??= hashPassword('dummy-password-for-timin
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly audit: AuditService,
+  ) {}
 
   @Public()
   @Post('login')
   @HttpCode(200)
-  async login(@Body() body: unknown) {
+  async login(@Body() body: unknown, @Ip() ip: string) {
     const { email, password } = parseOrBadRequest(loginSchema, body);
     const key = email.toLowerCase();
     const attempts = failedLogins.get(key);
@@ -62,6 +66,20 @@ export class AuthController {
       } else {
         current.count += 1;
       }
+      // Şirketi bilinen (kayıtlı) hesaplar için denetim kaydı yazılır. Kayıtlı olmayan e-postalar
+      // hangi şirkete ait olduğu bilinmediği için kaydedilemez.
+      if (user) {
+        await this.audit.recordAnonymous({
+          companyId: user.companyId,
+          actorUserId: user.id,
+          actorEmail: user.email,
+          actorRole: user.role,
+          action: 'auth.login_failed',
+          entityType: 'user',
+          entityId: user.id,
+          ip: ip ?? null,
+        });
+      }
       throw new UnauthorizedException('E-posta veya parola hatalı');
     }
     failedLogins.delete(key);
@@ -71,6 +89,16 @@ export class AuthController {
       .set({ lastLoginAt: new Date(), updatedAt: new Date() })
       .where(eq(users.id, user.id));
     await this.database.db.insert(loginEvents).values({ companyId: user.companyId, userId: user.id });
+    await this.audit.recordAnonymous({
+      companyId: user.companyId,
+      actorUserId: user.id,
+      actorEmail: user.email,
+      actorRole: user.role,
+      action: 'auth.login',
+      entityType: 'user',
+      entityId: user.id,
+      ip: ip ?? null,
+    });
 
     return {
       accessToken: await signAccessToken(user.id),

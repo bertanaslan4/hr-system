@@ -58,6 +58,7 @@ const navItems: {
 ];
 
 const THEME_KEY = 'saha-ik-theme';
+const SIDEBAR_KEY = 'b-hr-sidebar';
 
 type AppShellProps = {
   role: Role;
@@ -83,22 +84,41 @@ export function AppShell({ role, active, breadcrumb, onLogout, children }: AppSh
   );
   const activeItem = navItems.find((item) => item.key === active);
   const activeDisabled = !!activeItem && !moduleOn(activeItem);
+  // Mobil (<1200px): menü çekmecesi açık/kapalı. Geniş ekran: etiketli panel ile sadece ikon rayı arasında geçiş.
   const [menuOpen, setMenuOpen] = useState(false);
+  const [wide, setWide] = useState(false);
+  const [compact, setCompact] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const drawerOpen = wide ? !compact : menuOpen;
 
   useEffect(() => {
     const saved = window.localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light';
     setTheme(saved);
     document.documentElement.setAttribute('data-bs-theme', saved);
-    // Template gibi: geniş ekranda menü paneli tam (etiketli) modda, dar ekranda gizli başlar.
-    const applySidebar = () => {
-      if (window.innerWidth >= 1191) document.documentElement.setAttribute('data-app-sidebar', 'full');
-      else document.documentElement.removeAttribute('data-app-sidebar');
-    };
-    applySidebar();
-    window.addEventListener('resize', applySidebar);
-    return () => window.removeEventListener('resize', applySidebar);
+    const savedSidebar = window.localStorage.getItem(SIDEBAR_KEY);
+    // İlk açılışta 1480px altında ikon rayı, üstünde etiketli panel başlar.
+    setCompact(savedSidebar ? savedSidebar === 'mini' : window.innerWidth <= 1480);
+    const media = window.matchMedia('(min-width: 1200px)');
+    const syncWide = () => setWide(media.matches);
+    syncWide();
+    media.addEventListener('change', syncWide);
+    return () => media.removeEventListener('change', syncWide);
   }, []);
+
+  useEffect(() => {
+    if (wide) document.documentElement.setAttribute('data-app-sidebar', compact ? 'mini' : 'full');
+    else document.documentElement.removeAttribute('data-app-sidebar');
+  }, [wide, compact]);
+
+  function toggleDrawer() {
+    if (!wide) {
+      setMenuOpen((open) => !open);
+      return;
+    }
+    const nextCompact = !compact;
+    setCompact(nextCompact);
+    window.localStorage.setItem(SIDEBAR_KEY, nextCompact ? 'mini' : 'full');
+  }
 
   function toggleTheme() {
     const next = theme === 'light' ? 'dark' : 'light';
@@ -113,12 +133,14 @@ export function AppShell({ role, active, breadcrumb, onLogout, children }: AppSh
         <div className="app-header-inner">
           <button
             type="button"
-            className={`app-toggler${menuOpen ? ' active' : ''}`}
+            className={`app-toggler${drawerOpen ? ' active' : ''}`}
             aria-label="Menüyü aç veya kapat"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
+            aria-expanded={drawerOpen}
+            onClick={toggleDrawer}
           >
-            <i className="fa-solid fa-bars" aria-hidden="true" />
+            <span />
+            <span />
+            <span />
           </button>
           <div className="app-header-start d-flex align-items-center gap-2">
             <Link href="/" aria-label="b-HR ana sayfa" className="d-inline-flex align-items-center">
@@ -149,9 +171,16 @@ export function AppShell({ role, active, breadcrumb, onLogout, children }: AppSh
         </div>
       </header>
 
-      <aside className={`app-menubar-tabs${menuOpen ? ' open' : ''}`} id="appMenubar" aria-label="Ana menü">
+      <aside className={`app-menubar-tabs${drawerOpen ? ' open' : ''}`} id="appMenubar" aria-label="Ana menü">
         <div className="app-navbar-brand">
-          <span className="navbar-brand-logo fw-bold text-primary fs-4">İK</span>
+          <button
+            type="button"
+            className="btn p-0 border-0 bg-transparent navbar-brand-logo fw-bold text-primary fs-4"
+            aria-label="Menüyü daralt veya genişlet"
+            onClick={toggleDrawer}
+          >
+            İK
+          </button>
         </div>
         <div className="app-navbar-tabs">
           <ul className="nav" role="tablist" aria-orientation="vertical">

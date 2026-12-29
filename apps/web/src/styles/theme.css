@@ -14346,6 +14346,8 @@ strong {
   height: 28px;
   width: 28px;
   margin: 24px 10px;
+  position: relative;
+  z-index: 10;
   display: inline-block;
   background: #FFFFFF;
   border: 1px solid var(--bs-border-color);

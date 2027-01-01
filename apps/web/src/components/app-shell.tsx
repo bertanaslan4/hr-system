@@ -175,7 +175,7 @@ export function AppShell({ role, active, breadcrumb, onLogout, children }: AppSh
         <div className="app-navbar-brand">
           <button
             type="button"
-            className="btn p-0 border-0 bg-transparent navbar-brand-logo fw-bold text-primary fs-4"
+            className="p-0 border-0 bg-transparent navbar-brand-logo fw-bold text-primary fs-4"
             aria-label="Menüyü daralt veya genişlet"
             onClick={toggleDrawer}
           >

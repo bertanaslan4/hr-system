@@ -189,7 +189,7 @@ export default function EmployeesPage() {
               <div className="card-body p-2 pt-0 d-flex flex-column">
                 <div className="text-center mb-3">
                   <div
-                    className="avatar avatar-xxl rounded-4 mx-auto mb-3 d-flex align-items-center justify-content-center overflow-hidden bg-primary-subtle text-primary fw-bold fs-3"
+                    className="avatar avatar-xxl rounded-4 mx-auto mb-3 d-flex align-items-center justify-content-center overflow-hidden bg-primary text-white fw-bold fs-3"
                   >
                     {token && e.hasPhoto ? (
                       <AuthImage

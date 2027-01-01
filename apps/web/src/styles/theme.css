@@ -14927,7 +14927,12 @@ strong {
 .app-page-head .breadcrumb {
   font-size: 14px;
   font-weight: 500;
-  opacity: 0.5;
+  opacity: 0.75;
+}
+.navbar-brand-logo:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: 4px;
+  border-radius: 6px;
 }
 .app-page-head .breadcrumb-item a {
   color: var(--bs-secondary-color);

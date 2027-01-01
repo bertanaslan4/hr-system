@@ -231,7 +231,7 @@ export function EmployeeDetailView({ employeeId }: { employeeId: string }) {
               <div className="card-body p-2 pt-0">
                 <div className="text-center mb-3">
                   <div className="position-relative d-inline-block mb-3">
-                    <div className="avatar avatar-xxl rounded-4 d-flex align-items-center justify-content-center overflow-hidden bg-primary-subtle text-primary fw-bold fs-2">
+                    <div className="avatar avatar-xxl rounded-4 d-flex align-items-center justify-content-center overflow-hidden bg-primary text-white fw-bold fs-2">
                       {token && employee.hasPhoto ? (
                         <AuthImage
                           token={token}
